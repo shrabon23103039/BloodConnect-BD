@@ -48,8 +48,33 @@ class AuthenticatedDashboardTests(TestCase):
         self.assertContains(response, 'method="post" action="/accounts/logout/"')
         self.assertContains(response, "No blood requests yet")
         self.assertContains(response, "Find donors")
+        self.assertContains(response, reverse("connection_inbox"))
+        self.assertContains(response, ">Chat</a>")
         self.assertContains(response, "Settings")
         self.assertNotContains(response, ">Contact requests</a>")
+
+    def test_chat_sidebar_badge_counts_only_unread_connection_message_notifications(self):
+        Notification.objects.create(
+            recipient=self.user,
+            notification_type=NotificationType.CONTACT_REQUEST_RECEIVED,
+            title="Synthetic request",
+            body="Synthetic contact request notification.",
+        )
+        Notification.objects.create(
+            recipient=self.user,
+            notification_type=NotificationType.CONNECTION_MESSAGE,
+            title="New message",
+            body="New message in your blood connection.",
+            resource_type="connection",
+            resource_id="00000000-0000-0000-0000-000000000001",
+        )
+
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.context["unread_notification_count"], 2)
+        self.assertEqual(response.context["unread_chat_notification_count"], 1)
+        self.assertContains(response, 'aria-label="Chat inbox, 1 unread message notifications"')
+        self.assertContains(response, '<span class="app-nav-badge" aria-hidden="true">1</span>')
 
     def test_summary_and_recent_requests_use_only_the_signed_in_user_data(self):
         division = Location.objects.create(

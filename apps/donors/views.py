@@ -5,9 +5,18 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.utils.http import urlencode
 from django.views.decorators.http import require_http_methods
 
+from apps.accounts.forms import SecondaryPhoneCodeForm, SecondaryPhoneForm
+from apps.accounts.models import (
+    AccountStatus,
+    VerificationChallenge,
+    VerificationChannel,
+    VerificationPurpose,
+)
+from apps.accounts.privacy import mask_phone_number
 from apps.accounts.throttling import limited_by_ip
 from apps.donors.forms import DonorProfileForm
 from apps.donors.models import AvailabilityStatus, DonorProfile
@@ -17,6 +26,7 @@ from apps.donors.services import (
     pause_donor_profile,
     save_donor_profile,
 )
+from apps.governance.models import ConsentType, current_consent_state
 
 DONOR_SEARCH_PAGE_SIZE = 20
 
@@ -121,6 +131,26 @@ def donor_profile_editor(request):
     else:
         form = DonorProfileForm(instance=profile, user=request.user)
 
+    phone_verified = bool(request.user.phone_e164 and request.user.phone_verified_at)
+    can_add_secondary_phone = bool(
+        request.user.account_status == AccountStatus.ACTIVE
+        and request.user.email
+        and request.user.email_verified_at
+        and not phone_verified
+    )
+    phone_challenge_pending = bool(
+        can_add_secondary_phone
+        and request.user.phone_e164
+        and VerificationChallenge.objects.filter(
+            user=request.user,
+            purpose=VerificationPurpose.PHONE_CONTACT,
+            channel=VerificationChannel.PHONE,
+            consumed_at__isnull=True,
+            expires_at__gt=timezone.now(),
+            failed_attempts__lt=5,
+        ).exists()
+    )
+
     return render(
         request,
         "donors/profile_form.html",
@@ -132,6 +162,16 @@ def donor_profile_editor(request):
                 if profile
                 else False
             ),
+            "phone_display": mask_phone_number(request.user.phone_e164),
+            "phone_verified": phone_verified,
+            "can_add_secondary_phone": can_add_secondary_phone,
+            "phone_challenge_pending": phone_challenge_pending,
+            "secondary_phone_form": SecondaryPhoneForm() if can_add_secondary_phone else None,
+            "secondary_phone_code_form": SecondaryPhoneCodeForm() if can_add_secondary_phone else None,
+            "phone_share_consent_active": current_consent_state(request.user).get(
+                ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+                False,
+            ) and phone_verified,
             "google_maps_browser_api_key": (
                 getattr(settings, "GOOGLE_MAPS_BROWSER_API_KEY", "")
                 if settings.DEBUG

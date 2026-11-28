@@ -200,6 +200,15 @@ class DonorSearchTests(TestCase):
             location_source=DonorAreaLocationSource.GOOGLE_PLACE,
             location_confirmed_at=timezone.now(),
         )
+        profile.user.phone_e164 = "+8801700000011"
+        profile.user.phone_verified_at = timezone.now()
+        profile.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
+        record_consent(
+            user=profile.user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
         response = self.client.get(reverse("donors:search"))
         content = response.content.decode()
         self.assertContains(response, profile.public_alias)
@@ -208,6 +217,7 @@ class DonorSearchTests(TestCase):
         self.assertNotContains(response, "PHONE_AFTER_ACCEPT")
         self.assertNotContains(response, "share_phone_after_accept")
         self.assertNotIn("phone_e164", content)
+        self.assertNotIn(profile.user.phone_e164, content)
         self.assertNotIn("23.74650000", content)
         self.assertNotIn("90.37600000", content)
         self.assertNotIn("Private synthetic general area", content)

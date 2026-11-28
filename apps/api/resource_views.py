@@ -23,16 +23,21 @@ from apps.api.serializers import (
     ContactRequestCreateSerializer,
     ContactRequestDetailSerializer,
     ContactRequestReadSerializer,
+    ConversationMessageReadSerializer,
+    ConversationMessageWriteSerializer,
     DonorSearchSerializer,
     PaginatedBloodRequestSerializer,
     PaginatedConnectionSerializer,
+    PaginatedConversationMessageSerializer,
     PaginatedContactRequestSerializer,
     PaginatedDonorSearchSerializer,
 )
 from apps.connections.models import Connection, ConnectionStatus, ContactRequest, ContactRequestStatus
 from apps.connections.services import (
     create_contact_request,
+    get_conversation_for_participant,
     get_disclosed_contact_channels,
+    send_conversation_message,
     transition_connection,
     transition_contact_request,
 )
@@ -400,6 +405,71 @@ class ConnectionDetailApiView(APIView):
             ),
         )
         return Response(_connection_payload(connection, request.user))
+
+
+def _get_conversation_for_api_participant(request, connection_id):
+    _require_active(request.user)
+    try:
+        return get_conversation_for_participant(
+            user=request.user,
+            connection_id=connection_id,
+        )
+    except (DjangoPermissionDenied, DjangoValidationError) as error:
+        raise NotFound("Conversation not found.") from error
+
+
+class ConnectionMessagesApiView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(
+        operation_id="connection_messages_list",
+        responses=PaginatedConversationMessageSerializer,
+    )
+    def get(self, request, connection_id):
+        conversation = _get_conversation_for_api_participant(request, connection_id)
+        messages = conversation.messages.order_by("created_at", "id")
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(messages, request, view=self)
+        serialized = ConversationMessageReadSerializer(
+            page,
+            many=True,
+            context={"request": request},
+        )
+        return paginator.get_paginated_response(serialized.data)
+
+    @limited_by_ip(
+        scope="api-chat-send",
+        limit=30,
+        window_seconds=60,
+        api_response=True,
+    )
+    @extend_schema(
+        operation_id="connection_message_create",
+        request=ConversationMessageWriteSerializer,
+        responses={201: ConversationMessageReadSerializer},
+    )
+    def post(self, request, connection_id):
+        _get_conversation_for_api_participant(request, connection_id)
+        serializer = ConversationMessageWriteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            message = send_conversation_message(
+                user=request.user,
+                connection_id=connection_id,
+                body=serializer.validated_data["body"],
+            )
+        except DjangoPermissionDenied as error:
+            raise NotFound("Conversation not found.") from error
+        except DjangoValidationError as error:
+            _raise_validation(error)
+        return Response(
+            ConversationMessageReadSerializer(
+                message,
+                context={"request": request},
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
+
 
 class ConnectionTransitionApiView(APIView):
     permission_classes = [IsAuthenticated]

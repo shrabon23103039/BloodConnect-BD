@@ -14,10 +14,16 @@ from apps.connections.models import (
     Connection,
     ContactRequest,
     ContactRequestStatus,
+    Conversation,
+    Message,
 )
 from apps.connections.services import (
     create_contact_request,
+    get_conversation_for_participant,
+    get_conversations_for_participant,
     get_disclosed_contact_channels,
+    send_conversation_message,
+    transition_connection,
     transition_contact_request,
 )
 from apps.donors.models import (
@@ -34,6 +40,7 @@ from apps.notifications.models import (
     NotificationChannel,
     NotificationType,
 )
+from apps.notifications.services import notify_new_connection_message
 from apps.notifications.tasks import process_notification, redrive_pending_notifications
 from apps.requests.models import BloodRequestStatus, RequestUrgency
 from apps.requests.services import create_blood_request
@@ -107,6 +114,14 @@ class ContactRequestServiceTests(TestCase):
         }
         values.update(overrides)
         return create_contact_request(**values)
+
+    def accept(self, contact_request):
+        transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=contact_request.pk,
+            target_status=ContactRequestStatus.ACCEPTED,
+        )
+        return Connection.objects.get(contact_request=contact_request)
 
     def test_create_requires_discoverable_donor_and_owned_open_request(self):
         contact_request = self.create()
@@ -418,6 +433,206 @@ class ContactRequestServiceTests(TestCase):
             {},
         )
 
+    def test_phone_disclosure_uses_current_ledger_consent_and_verified_phone(self):
+        self.donor_user.email = None
+        self.donor_user.email_verified_at = None
+        self.donor_user.phone_e164 = "+8801700000000"
+        self.donor_user.phone_verified_at = timezone.now()
+        self.donor_user.save(
+            update_fields=[
+                "email",
+                "email_verified_at",
+                "phone_e164",
+                "phone_verified_at",
+                "updated_at",
+            ]
+        )
+        contact_request = self.create()
+        connection = self.accept(contact_request)
+
+        self.donor.share_phone_after_accept = False
+        self.donor.save(update_fields=["share_phone_after_accept", "updated_at"])
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {"phone": "+8801700000000"},
+        )
+
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=False,
+        )
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {},
+        )
+
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
+        self.donor_user.phone_verified_at = None
+        self.donor_user.save(update_fields=["phone_verified_at", "updated_at"])
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {},
+        )
+
+    def test_acceptance_creates_unique_conversation_for_both_participants(self):
+        contact_request = self.create()
+        connection = self.accept(contact_request)
+        conversation = Conversation.objects.get(connection=connection)
+
+        transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=contact_request.pk,
+            target_status=ContactRequestStatus.ACCEPTED,
+        )
+        self.assertEqual(Conversation.objects.filter(connection=connection).count(), 1)
+        self.assertEqual(
+            get_conversation_for_participant(
+                user=self.recipient,
+                connection_id=connection.pk,
+            ),
+            conversation,
+        )
+        self.assertEqual(
+            get_conversation_for_participant(
+                user=self.donor_user,
+                connection_id=connection.pk,
+            ),
+            conversation,
+        )
+        with self.assertRaises(PermissionDenied):
+            get_conversation_for_participant(
+                user=self.other_user,
+                connection_id=connection.pk,
+            )
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Conversation.objects.create(connection=connection)
+
+    def test_pending_contact_request_does_not_authorize_conversation_access(self):
+        contact_request = self.create()
+        connection = Connection.objects.create(contact_request=contact_request)
+        Conversation.objects.create(connection=connection)
+
+        with self.assertRaises(PermissionDenied):
+            get_conversation_for_participant(
+                user=self.recipient,
+                connection_id=connection.pk,
+            )
+
+    def test_message_send_requires_participant_and_open_lifecycle(self):
+        connection = self.accept(self.create())
+        self.donor_user.phone_e164 = "+8801700000017"
+        self.donor_user.phone_verified_at = timezone.now()
+        self.donor_user.save(
+            update_fields=["phone_e164", "phone_verified_at", "updated_at"]
+        )
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {},
+        )
+        message = send_conversation_message(
+            user=self.recipient,
+            connection_id=connection.pk,
+            body="  Synthetic message  ",
+        )
+        self.assertIsInstance(message, Message)
+        self.assertEqual(message.author, self.recipient)
+        self.assertEqual(message.body, "Synthetic message")
+
+        with self.assertRaises(PermissionDenied):
+            send_conversation_message(
+                user=self.other_user,
+                connection_id=connection.pk,
+                body="Unauthorized",
+            )
+        with self.assertRaises(ValidationError):
+            send_conversation_message(
+                user=self.donor_user,
+                connection_id=connection.pk,
+                body="  ",
+            )
+        with self.assertRaises(ValidationError):
+            send_conversation_message(
+                user=self.donor_user,
+                connection_id=connection.pk,
+                body="x" * 2001,
+            )
+
+        self.blood_request.status = BloodRequestStatus.FULFILLED
+        self.blood_request.save(update_fields=["status", "updated_at"])
+        self.assertEqual(
+            get_conversation_for_participant(
+                user=self.recipient,
+                connection_id=connection.pk,
+            ),
+            message.conversation,
+        )
+        with self.assertRaises(ValidationError):
+            send_conversation_message(
+                user=self.donor_user,
+                connection_id=connection.pk,
+                body="Closed request",
+            )
+
+    def test_conversation_service_rejects_mismatched_request_ownership(self):
+        contact_request = self.create()
+        connection = self.accept(contact_request)
+        ContactRequest.objects.filter(pk=contact_request.pk).update(
+            recipient=self.other_user,
+        )
+
+        with self.assertRaises(PermissionDenied):
+            get_conversation_for_participant(
+                user=self.donor_user,
+                connection_id=connection.pk,
+            )
+
+    def test_closed_connection_keeps_readable_history_but_rejects_sending(self):
+        connection = self.accept(self.create())
+        transition_connection(
+            user=self.donor_user,
+            connection_id=connection.pk,
+        )
+
+        self.assertEqual(
+            get_conversation_for_participant(
+                user=self.recipient,
+                connection_id=connection.pk,
+            ).pk,
+            Conversation.objects.get(connection=connection).pk,
+        )
+        with self.assertRaises(ValidationError):
+            send_conversation_message(
+                user=self.recipient,
+                connection_id=connection.pk,
+                body="After close",
+            )
+
     def test_connection_page_renders_only_after_acceptance_and_recipient_scope(self):
         contact_request = self.create()
         transition_contact_request(
@@ -444,6 +659,280 @@ class ContactRequestServiceTests(TestCase):
         self.assertContains(response, self.donor_user.email)
         self.client.force_login(self.other_user)
         self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_chat_page_is_shared_by_participants_and_hides_other_connection_ids(self):
+        connection = self.accept(self.create())
+        url = reverse("connection_conversation", kwargs={"connection_id": connection.pk})
+
+        for participant in (self.recipient, self.donor_user):
+            self.client.force_login(participant)
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Private text chat for coordinating this request.")
+            self.assertContains(response, 'data-api-url', html=False)
+            self.assertContains(response, 'data-chat-form', html=False)
+            self.assertNotContains(response, self.donor_user.email)
+            self.assertNotContains(response, self.recipient.email)
+
+        self.client.force_login(self.other_user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(
+            self.client.get(
+                reverse(
+                    "connection_conversation",
+                    kwargs={"connection_id": "00000000-0000-0000-0000-000000000000"},
+                )
+            ).status_code,
+            404,
+        )
+
+    def test_chat_inbox_is_shared_and_renders_only_safe_participant_data(self):
+        connection = self.accept(self.create())
+        self.recipient.display_name = "Synthetic requester"
+        self.recipient.save(update_fields=["display_name", "updated_at"])
+        private_donor_email = self.donor_user.email
+        self.donor_user.display_name = "Synthetic donor"
+        self.donor_user.email = None
+        self.donor_user.phone_e164 = "+8801700000000"
+        self.donor_user.save(
+            update_fields=["display_name", "email", "phone_e164", "updated_at"]
+        )
+        send_conversation_message(
+            user=self.recipient,
+            connection_id=connection.pk,
+            body="<script>synthetic marker</script>",
+        )
+        inbox_url = reverse("connection_inbox")
+
+        for participant, other_name, expected_unread in (
+            (self.recipient, "Synthetic donor", 0),
+            (self.donor_user, "Synthetic requester", 1),
+        ):
+            self.client.force_login(participant)
+            response = self.client.get(inbox_url)
+
+            self.assertEqual(response.status_code, 200)
+            self.assertTemplateUsed(response, "connections/inbox.html")
+            self.assertEqual(len(response.context["conversations"]), 1)
+            conversation = response.context["conversations"][0]
+            self.assertEqual(conversation.connection_id, connection.pk)
+            self.assertEqual(conversation.unread_notification_count, expected_unread)
+            self.assertContains(response, other_name)
+            self.assertContains(response, "Blood group: O+")
+            self.assertContains(response, "&lt;script&gt;synthetic marker&lt;/script&gt;", html=False)
+            self.assertNotContains(response, "<script>synthetic marker</script>", html=False)
+            self.assertContains(
+                response,
+                reverse("connection_conversation", args=[connection.pk]),
+                html=False,
+            )
+            self.assertNotContains(response, "+8801700000000")
+            self.assertNotContains(response, self.recipient.email)
+            self.assertNotContains(response, private_donor_email)
+
+    def test_chat_inbox_sorts_by_latest_message_and_counts_unread_notifications_per_connection(self):
+        older_connection = self.accept(self.create())
+        newer_connection = self.accept(self.create())
+        base_time = timezone.now()
+        older_message = send_conversation_message(
+            user=self.recipient,
+            connection_id=older_connection.pk,
+            body="Synthetic older conversation",
+        )
+        newer_message = send_conversation_message(
+            user=self.recipient,
+            connection_id=newer_connection.pk,
+            body="Synthetic newer conversation",
+        )
+        Message.objects.filter(pk=older_message.pk).update(created_at=base_time)
+        Message.objects.filter(pk=newer_message.pk).update(
+            created_at=base_time + timedelta(seconds=1)
+        )
+        Notification.objects.filter(idempotency_key=older_message.pk).update(
+            read_at=base_time
+        )
+        self.client.force_login(self.donor_user)
+
+        response = self.client.get(reverse("connection_inbox"))
+
+        self.assertEqual(response.status_code, 200)
+        conversations = response.context["conversations"]
+        self.assertEqual(
+            [conversation.connection_id for conversation in conversations],
+            [newer_connection.pk, older_connection.pk],
+        )
+        self.assertEqual(
+            [conversation.unread_notification_count for conversation in conversations],
+            [1, 0],
+        )
+        self.assertContains(response, "Synthetic newer conversation")
+
+    def test_chat_inbox_empty_and_unrelated_views_do_not_disclose_conversations(self):
+        pending = self.create()
+        pending_connection = Connection.objects.create(contact_request=pending)
+        Conversation.objects.create(connection=pending_connection)
+        self.client.force_login(self.recipient)
+
+        empty_response = self.client.get(reverse("connection_inbox"))
+
+        self.assertEqual(empty_response.status_code, 200)
+        self.assertContains(empty_response, "No conversations yet")
+        self.assertContains(
+            empty_response,
+            "Chats appear here after a donor accepts your contact request.",
+        )
+        self.assertEqual(empty_response.context["conversations"], [])
+        self.assertEqual(get_conversations_for_participant(user=self.recipient).count(), 0)
+
+        ContactRequest.objects.filter(pk=pending.pk).update(
+            status=ContactRequestStatus.DECLINED
+        )
+        cancelled = self.create()
+        ContactRequest.objects.filter(pk=cancelled.pk).update(
+            status=ContactRequestStatus.CANCELLED
+        )
+        cancelled_connection = Connection.objects.create(contact_request=cancelled)
+        Conversation.objects.create(connection=cancelled_connection)
+        excluded_response = self.client.get(reverse("connection_inbox"))
+        self.assertEqual(excluded_response.context["conversations"], [])
+
+        accepted = self.accept(self.create())
+        send_conversation_message(
+            user=self.recipient,
+            connection_id=accepted.pk,
+            body="Synthetic private inbox message",
+        )
+        self.client.force_login(self.other_user)
+        unrelated_response = self.client.get(reverse("connection_inbox"))
+
+        self.assertEqual(unrelated_response.status_code, 200)
+        self.assertContains(unrelated_response, "No conversations yet")
+        self.assertNotContains(unrelated_response, "Synthetic private inbox message")
+        self.assertNotContains(unrelated_response, str(accepted.pk))
+        self.assertEqual(unrelated_response.context["conversations"], [])
+
+    def test_chat_inbox_requires_authentication_and_keeps_closed_history(self):
+        connection = self.accept(self.create())
+        send_conversation_message(
+            user=self.recipient,
+            connection_id=connection.pk,
+            body="Synthetic retained history",
+        )
+        transition_connection(user=self.donor_user, connection_id=connection.pk)
+
+        self.client.logout()
+        self.assertRedirects(
+            self.client.get(reverse("connection_inbox")),
+            f"{reverse('accounts:login')}?next={reverse('connection_inbox')}",
+            fetch_redirect_response=False,
+        )
+        self.client.force_login(self.recipient)
+        response = self.client.get(reverse("connection_inbox"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Synthetic retained history")
+
+    def test_chat_entry_points_are_only_rendered_for_accepted_requests(self):
+        contact_request = self.create()
+        self.client.force_login(self.recipient)
+        pending_outgoing_url = reverse(
+            "connections:outgoing_detail",
+            kwargs={"contact_request_id": contact_request.pk},
+        )
+        self.assertNotContains(self.client.get(pending_outgoing_url), "Open chat")
+        self.client.force_login(self.donor_user)
+        pending_incoming_url = reverse(
+            "connections:incoming_detail",
+            kwargs={"contact_request_id": contact_request.pk},
+        )
+        self.assertNotContains(self.client.get(pending_incoming_url), "Open chat")
+
+        connection = self.accept(contact_request)
+        declined_request = self.create()
+        transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=declined_request.pk,
+            target_status=ContactRequestStatus.DECLINED,
+        )
+        cancelled_request = self.create()
+        transition_contact_request(
+            user=self.recipient,
+            contact_request_id=cancelled_request.pk,
+            target_status=ContactRequestStatus.CANCELLED,
+        )
+        expired_request = self.create()
+        expired_at = timezone.now() - timedelta(days=1)
+        ContactRequest.objects.filter(pk=expired_request.pk).update(
+            created_at=expired_at - timedelta(days=1),
+            expires_at=expired_at,
+        )
+        transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=expired_request.pk,
+            target_status=ContactRequestStatus.ACCEPTED,
+        )
+
+        for unavailable_request in (
+            declined_request,
+            cancelled_request,
+            expired_request,
+        ):
+            outgoing_url = reverse(
+                "connections:outgoing_detail",
+                kwargs={"contact_request_id": unavailable_request.pk},
+            )
+            incoming_url = reverse(
+                "connections:incoming_detail",
+                kwargs={"contact_request_id": unavailable_request.pk},
+            )
+            self.client.force_login(self.recipient)
+            self.assertNotContains(self.client.get(outgoing_url), "Open chat")
+            self.client.force_login(self.donor_user)
+            self.assertNotContains(self.client.get(incoming_url), "Open chat")
+
+        self.client.force_login(self.recipient)
+        self.assertContains(self.client.get(pending_outgoing_url), "Open chat")
+        accepted_url = reverse("connection_detail", kwargs={"connection_id": connection.pk})
+        self.assertContains(self.client.get(accepted_url), "Open chat")
+        self.client.force_login(self.donor_user)
+        self.assertContains(self.client.get(pending_incoming_url), "Open chat")
+
+    def test_closed_connection_chat_keeps_history_and_disables_sending(self):
+        connection = self.accept(self.create())
+        transition_connection(user=self.donor_user, connection_id=connection.pk)
+        url = reverse("connection_conversation", kwargs={"connection_id": connection.pk})
+
+        self.client.force_login(self.recipient)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "This conversation is read-only.")
+        self.assertNotContains(response, "data-chat-form")
+        self.assertContains(response, 'data-chat-messages', html=False)
+
+    def test_closed_or_expired_blood_request_chat_is_read_only(self):
+        connection = self.accept(self.create())
+        url = reverse("connection_conversation", kwargs={"connection_id": connection.pk})
+        self.client.force_login(self.recipient)
+
+        self.blood_request.status = BloodRequestStatus.CANCELLED
+        self.blood_request.save(update_fields=["status", "updated_at"])
+        closed_response = self.client.get(url)
+        self.assertEqual(closed_response.status_code, 200)
+        self.assertContains(closed_response, "This conversation is read-only.")
+        self.assertNotContains(closed_response, "data-chat-form")
+
+        self.blood_request.status = BloodRequestStatus.OPEN
+        self.blood_request.save(update_fields=["status", "updated_at"])
+        now = timezone.now()
+        self.blood_request.__class__.objects.filter(pk=self.blood_request.pk).update(
+            created_at=now - timedelta(days=2),
+            expires_at=now - timedelta(days=1),
+        )
+        self.blood_request.refresh_from_db()
+        expired_response = self.client.get(url)
+        self.assertEqual(expired_response.status_code, 200)
+        self.assertContains(expired_response, "This conversation is read-only.")
+        self.assertNotContains(expired_response, "data-chat-form")
 
     def test_contact_event_notifications_are_durable_minimized_and_idempotent(self):
         contact_request = self.create(message="Private synthetic message")
@@ -477,6 +966,187 @@ class ContactRequestServiceTests(TestCase):
         )
         self.assertNotIn(self.donor_user.email, accepted.body)
         self.assertEqual(Notification.objects.count(), 2)
+
+    def test_connection_message_notifies_only_the_other_participant_once(self):
+        connection = self.accept(self.create())
+        private_body = "Synthetic message marker recipient@example.test donor@example.test"
+        requester_message = send_conversation_message(
+            user=self.recipient,
+            connection_id=connection.pk,
+            body=private_body,
+        )
+        donor_message = send_conversation_message(
+            user=self.donor_user,
+            connection_id=connection.pk,
+            body="Synthetic donor reply",
+        )
+
+        message_notifications = Notification.objects.filter(
+            notification_type=NotificationType.CONNECTION_MESSAGE
+        )
+        self.assertEqual(message_notifications.count(), 2)
+        self.assertCountEqual(
+            message_notifications.values_list("recipient_id", flat=True),
+            [self.donor_user.pk, self.recipient.pk],
+        )
+        self.assertFalse(
+            message_notifications.filter(recipient=self.other_user).exists()
+        )
+
+        for message, recipient in (
+            (requester_message, self.donor_user),
+            (donor_message, self.recipient),
+        ):
+            notification = message_notifications.get(idempotency_key=message.pk)
+            self.assertEqual(notification.recipient_id, recipient.pk)
+            self.assertEqual(notification.channel, NotificationChannel.IN_APP)
+            self.assertEqual(notification.resource_type, "connection")
+            self.assertEqual(notification.resource_id, connection.pk)
+            self.assertEqual(notification.title, "New message")
+            self.assertEqual(notification.body, "New message in your blood connection.")
+            self.assertNotIn(private_body, notification.body)
+            self.assertNotIn(self.recipient.email, notification.body)
+            self.assertNotIn(self.donor_user.email, notification.body)
+
+        duplicate = notify_new_connection_message(message=requester_message)
+        self.assertEqual(
+            duplicate.pk,
+            message_notifications.get(idempotency_key=requester_message.pk).pk,
+        )
+        self.assertEqual(message_notifications.count(), 2)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Notification.objects.create(
+                    recipient=self.donor_user,
+                    notification_type=NotificationType.CONNECTION_MESSAGE,
+                    title="Duplicate",
+                    body="Duplicate",
+                    resource_type="connection",
+                    resource_id=connection.pk,
+                    channel=NotificationChannel.IN_APP,
+                    idempotency_key=requester_message.pk,
+                )
+
+    def test_invalid_or_unrelated_messages_do_not_create_notifications(self):
+        connection = self.accept(self.create())
+        with self.assertRaises(ValidationError):
+            send_conversation_message(
+                user=self.recipient,
+                connection_id=connection.pk,
+                body=" \t ",
+            )
+        transition_connection(user=self.recipient, connection_id=connection.pk)
+        with self.assertRaises(ValidationError):
+            send_conversation_message(
+                user=self.recipient,
+                connection_id=connection.pk,
+                body="Synthetic message after close",
+            )
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type=NotificationType.CONNECTION_MESSAGE
+            ).exists()
+        )
+
+        conversation = Conversation.objects.get(connection=connection)
+        unrelated_message = Message.objects.create(
+            conversation=conversation,
+            author=self.other_user,
+            body="Synthetic unauthorized fixture",
+        )
+        with self.assertRaises(ValueError):
+            notify_new_connection_message(message=unrelated_message)
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type=NotificationType.CONNECTION_MESSAGE
+            ).exists()
+        )
+
+    def test_message_notification_and_message_share_transaction(self):
+        connection = self.accept(self.create())
+        with self.assertRaises(RuntimeError):
+            with transaction.atomic():
+                send_conversation_message(
+                    user=self.recipient,
+                    connection_id=connection.pk,
+                    body="Synthetic rolled-back message",
+                )
+                raise RuntimeError("Rollback the surrounding transaction.")
+
+        self.assertFalse(
+            Message.objects.filter(conversation__connection=connection).exists()
+        )
+        self.assertFalse(
+            Notification.objects.filter(
+                notification_type=NotificationType.CONNECTION_MESSAGE
+            ).exists()
+        )
+
+    def test_message_notification_is_enqueued_after_commit_with_stable_task_id(self):
+        from unittest.mock import patch
+
+        connection = self.accept(self.create())
+        with patch("apps.notifications.tasks.process_notification.apply_async") as enqueue:
+            with self.captureOnCommitCallbacks(execute=True):
+                message = send_conversation_message(
+                    user=self.recipient,
+                    connection_id=connection.pk,
+                    body="Synthetic queued message",
+                )
+
+        notification = Notification.objects.get(
+            recipient=self.donor_user,
+            notification_type=NotificationType.CONNECTION_MESSAGE,
+            idempotency_key=message.pk,
+        )
+        enqueue.assert_called_once_with(
+            args=[str(notification.pk)],
+            task_id=str(notification.pk),
+        )
+
+    def test_message_notification_links_to_chat_and_uses_existing_unread_read_flow(self):
+        connection = self.accept(self.create())
+        baseline_unread = Notification.objects.filter(
+            recipient=self.donor_user,
+            channel=NotificationChannel.IN_APP,
+            read_at__isnull=True,
+        ).count()
+        send_conversation_message(
+            user=self.recipient,
+            connection_id=connection.pk,
+            body="Synthetic notification link test",
+        )
+        notification = Notification.objects.get(
+            recipient=self.donor_user,
+            notification_type=NotificationType.CONNECTION_MESSAGE,
+        )
+        self.client.force_login(self.donor_user)
+
+        list_response = self.client.get(reverse("notifications:list"))
+        chat_url = reverse(
+            "connection_conversation",
+            kwargs={"connection_id": connection.pk},
+        )
+        self.assertEqual(list_response.status_code, 200)
+        self.assertContains(list_response, "Open conversation")
+        self.assertContains(list_response, chat_url)
+        self.assertEqual(
+            list_response.context["unread_notification_count"],
+            baseline_unread + 1,
+        )
+
+        read_response = self.client.post(
+            reverse("notifications:read", kwargs={"notification_id": notification.pk})
+        )
+        self.assertEqual(read_response.status_code, 302)
+        notification.refresh_from_db()
+        self.assertIsNotNone(notification.read_at)
+        dashboard = self.client.get(reverse("home"))
+        self.assertEqual(
+            dashboard.context["unread_notification_count"],
+            baseline_unread,
+        )
 
     def test_pending_notifications_are_redriven_with_bounded_batch_and_stable_task_id(self):
         self.create()

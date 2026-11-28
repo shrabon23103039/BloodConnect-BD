@@ -35,6 +35,9 @@ Consent must be clear, purpose-specific, revocable where applicable and recorded
 ## 4. Donor privacy
 
 - Donor contact details are hidden by default.
+- An email account may store a secondary phone in the existing account phone field after owner-authenticated OTP verification. It remains owner-private, does not become an alternate login/password-reset identifier, and is not copied into a donor profile field. A phone number is disclosed only after donor acceptance and while the verified account phone and current phone-sharing ledger grant are both valid.
+- Adding a phone never grants consent. Replacing an unverified phone withdraws any prior phone-sharing grant; a verified phone cannot be replaced by the current flow. The owner must explicitly grant phone-sharing consent again after verification.
+- The donor-profile editor shows only a masked phone and verification state; public search, APIs, inbox previews and notifications never include it. In-app chat remains independent of phone-sharing consent.
 - Donor profile is discoverable only after explicit opt-in.
 - For the profile-only picker, donor coordinates and area metadata are stored only after explicit confirmation and separate `donor_area_storage` consent. These private fields are not used for matching or public display.
 - Only the donor's own profile form may read or update the saved point. Do not include it in public serializers, donor search, logs, analytics, notifications or exports.
@@ -43,6 +46,8 @@ Consent must be clear, purpose-specific, revocable where applicable and recorded
 - Donor can pause or hide their profile.
 - Donor may accept/decline contact requests.
 - Only donor-selected contact channels are disclosed after acceptance.
+- Proposed P5-07 conversations are restricted coordination data, one thread per accepted Connection. Only its requester and assigned donor may access it; phone-sharing consent does not gate chat.
+- New-message notifications must use generic copy and must not contain message text, phone, email, or request details. Do not copy donor contact details into conversation or message records.
 - Avoid displaying last donation date publicly.
 
 ## 5. Medical and safety boundaries
@@ -85,6 +90,11 @@ Do not claim legal compliance solely because a feature exists. Government or hea
 ## 8. Retention and deletion
 
 - Define retention schedule for accounts, requests, reports, audit events and backups.
+- **Unresolved P5-07 governance decision:** no retention period or account-deletion behavior for conversation/message records has been approved. The product requirement to keep history after request completion does not mean indefinite retention.
+- **Current relationship consequences:** `Message.author`, `Message.conversation`, and `Conversation.connection` use Django `PROTECT`. The existing ContactRequest, Connection, BloodRequest, DonorProfile and requester/recipient relationships also protect referenced records. Django ORM deletion of a referenced participant, Connection, or Conversation therefore raises `ProtectedError`; removing a user may be blocked even before the chat-specific author reference is reached. Deactivation is not deletion: it leaves message history stored, and the deactivated participant cannot use chat while active-account checks apply. Notifications are recipient-cascaded, but deleting a notification does not delete or anonymize its message. These are current implementation effects, not an approved policy or a guarantee against operator-level/raw-SQL deletion.
+- **Decisions required from the project owner and privacy/legal reviewer:** approve the legal basis and retention trigger/duration (including whether request completion starts a retention period); choose what happens to both participants' history when one requests deletion (erase the conversation, retain with identity removed, or preserve under a documented exception); decide deactivation and account-deletion access behavior for each participant; define lawful safety/fraud/audit preservation and authorization; and assign the accountable deletion/exception operator.
+- **Backup and restore consequences:** database backups can retain chat content after an active-database deletion and restoring an older backup can reintroduce deleted records. The policy must define backup expiry/purge, treatment of provider-side copies, and a deletion/tombstone replay or equivalent restore-scrub process before users' deletion requests are considered complete. The proposed 30-day backup purge elsewhere in this document applies to precise coordinates only; it is not an approved chat retention period.
+- **Production safety gate:** do not release chat to production until the decisions above and their implementation are approved. Until then, do not invent an automatic TTL, hard-delete/anonymization rule, or indefinite-retention promise; keep test/local data synthetic and access restricted.
 - Deactivation immediately excludes a donor from all matching.
 - Account deletion removes precise coordinates from the active database as part of deletion processing.
 - Proposed maximum backup purge window for deleted or consent-revoked precise coordinates: 30 days. This is subject to final privacy/legal policy approval; backups and restore workflows must ensure the coordinates are no longer retained after that deadline.

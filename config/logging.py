@@ -9,6 +9,8 @@ _EVENTS = {
     "request_failed",
     "oauth_callback_failed",
     "verification_delivery_failed",
+    "password_reset_delivery_failed",
+    "password_reset_delivery_result",
 }
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 
@@ -23,6 +25,10 @@ class JsonFormatter(logging.Formatter):
         duration_ms = getattr(record, "duration_ms", 0)
         request_id = getattr(record, "request_id", "")
         error_type = getattr(record, "error_type", "")
+        sanitized_error = getattr(record, "sanitized_error", "")
+        message_count = getattr(record, "message_count", None)
+        sent_count = getattr(record, "sent_count", None)
+        send_attempted = getattr(record, "send_attempted", None)
 
         payload = {
             "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
@@ -51,6 +57,25 @@ class JsonFormatter(logging.Formatter):
             and len(error_type) <= 80
         ):
             payload["error_type"] = error_type
+        if (
+            event == "password_reset_delivery_failed"
+            and isinstance(error_type, str)
+            and error_type.isidentifier()
+            and len(error_type) <= 80
+        ):
+            payload["error_type"] = error_type
+        if event == "password_reset_delivery_failed" and sanitized_error == "Password reset email delivery failed.":
+            payload["sanitized_error"] = sanitized_error
+        if event == "password_reset_delivery_failed":
+            if isinstance(message_count, int) and 0 <= message_count <= 100:
+                payload["message_count"] = message_count
+            if isinstance(send_attempted, bool):
+                payload["send_attempted"] = send_attempted
+        if event == "password_reset_delivery_result":
+            if isinstance(message_count, int) and 0 <= message_count <= 100:
+                payload["message_count"] = message_count
+            if isinstance(sent_count, int) and 0 <= sent_count <= 100:
+                payload["sent_count"] = sent_count
         return json.dumps(payload, separators=(",", ":"), ensure_ascii=True)
 
 
@@ -79,6 +104,11 @@ LOGGING = {
             "propagate": False,
         },
         "django.server": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "bloodconnect.password_reset": {
             "handlers": ["console"],
             "level": "INFO",
             "propagate": False,

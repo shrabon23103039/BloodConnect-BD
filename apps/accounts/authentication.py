@@ -1,4 +1,4 @@
-"""Authentication backend for the account's single email or phone identifier."""
+"""Authentication backend for email accounts and phone-only accounts."""
 
 from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth import get_user_model
@@ -7,7 +7,7 @@ from apps.accounts.managers import UserManager
 
 
 class IdentifierBackend(ModelBackend):
-    """Authenticate active users by normalized email or E.164 phone number."""
+    """Authenticate active users by email or by phone-only account identifier."""
 
     def authenticate(self, request, username=None, password=None, **kwargs):
         identifier = username or kwargs.get("email") or kwargs.get("phone_e164")
@@ -21,7 +21,11 @@ class IdentifierBackend(ModelBackend):
         else:
             try:
                 phone_e164 = UserManager.normalize_phone_identifier(identifier)
-                user = User._default_manager.filter(phone_e164=phone_e164).first()
+                user = User._default_manager.filter(
+                    phone_e164=phone_e164,
+                    email__isnull=True,
+                    phone_verified_at__isnull=False,
+                ).first()
             except (AttributeError, TypeError):
                 user = None
 

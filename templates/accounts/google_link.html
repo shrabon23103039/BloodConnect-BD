@@ -8,6 +8,17 @@
     <div><p class="app-page-eyebrow">Account</p><h1>Account access</h1><p>Manage how you sign in to BloodConnect BD.</p></div>
   </header>
   <section class="app-section-card app-account-card">
+  <section class="app-account-phone" aria-labelledby="account-phone-heading">
+    <h2 id="account-phone-heading">Phone contact</h2>
+    {% if phone_display %}
+      <p>{{ phone_display }} <span>{% if phone_verified %}Verified{% else %}Not verified{% endif %}</span></p>
+    {% else %}
+      <p>No phone number is on your account.</p>
+    {% endif %}
+    <p>Your phone is private and is never shown in public donor search. A verified phone can be shared only after you accept a contact request and enable phone-sharing consent. Your email remains your sign-in and password-reset identifier.</p>
+    {% if can_add_phone %}<p><a class="btn btn-outline-brand" href="{% url 'accounts:phone_add' %}">Add and verify phone number</a></p>{% endif %}
+    {% if phone_verified %}<p><a href="{% url 'governance:privacy_settings' %}">Manage phone-sharing consent</a></p>{% endif %}
+  </section>
   {% for message in messages %}
     <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% else %}alert-info{% endif %}" role="status">{{ message }}</div>
   {% endfor %}

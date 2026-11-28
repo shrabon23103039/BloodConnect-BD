@@ -19,7 +19,10 @@
       <form method="post" action="{% url 'connections:action' contact_request.pk 'decline' %}">{% csrf_token %}<button class="btn btn-outline-brand" type="submit">Decline</button></form>
     {% else %}<form method="post" action="{% url 'connections:action' contact_request.pk 'cancel' %}">{% csrf_token %}<button class="btn btn-outline-brand" type="submit">Cancel request</button></form>{% endif %}
   </div>{% endif %}
-  {% if audience == "recipient" and contact_request.status == "ACCEPTED" %}<a class="btn btn-brand mt-3" href="{% url 'connection_detail' connection_id=contact_request.connection.pk %}">View accepted connection</a>{% endif %}
+  {% if contact_request.status == "ACCEPTED" %}
+    {% if audience == "recipient" %}<a class="btn btn-brand mt-3" href="{% url 'connection_detail' connection_id=contact_request.connection.pk %}">View accepted connection</a>{% endif %}
+    <a class="btn btn-outline-brand mt-3" href="{% url 'connection_conversation' connection_id=contact_request.connection.pk %}">Open chat</a>
+  {% endif %}
   <a class="btn btn-link mt-3" href="{% if audience == 'donor' %}{% url 'connections:incoming' %}{% else %}{% url 'connections:outgoing' %}{% endif %}">Back to requests</a>
 </div></section>
 {% endblock %}

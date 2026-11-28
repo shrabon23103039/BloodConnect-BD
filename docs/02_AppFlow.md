@@ -18,6 +18,7 @@
 - Find donors `/app/`
 - Blood requests `/app/requests/`
 - Contact requests `/app/contact-requests/`
+- Chat `/app/connections/chat/`
 - Notifications `/app/notifications/`
 - Profile `/app/profile/`
 - Donor settings `/app/donor-profile/`
@@ -57,7 +58,7 @@ Route: `/accounts/register/`
 Fields: display name, email or phone (depending on selected auth path), password, confirm password, terms/privacy consent.
 Actions: Create account, show/hide password, go to login.
 States: submitting, validation errors, duplicate account, verification required, success.
-Rules: never reveal whether an arbitrary phone/email belongs to an account in a way that enables enumeration.
+Rules: registration still accepts exactly one login identifier. An active email account may later add a secondary phone for contact through the authenticated account flow; that phone is not an alternate sign-in or password-reset identifier. Never reveal whether an arbitrary phone/email belongs to an account in a way that enables enumeration.
 
 ### S-03 Login
 Route: `/accounts/login/`
@@ -72,6 +73,10 @@ States: pending, verified, expired, invalid, rate-limited.
 Rules: OTP is short-lived, single-use, stored hashed where feasible, never logged.
 Google-created pending email accounts use the verified provider email automatically. After the user accepts the existing terms/privacy signup form and the account is created, the existing verification service sends one email code and redirects directly to this form; only the six-digit code needs entry. The email identifier is session-bound and is not editable in this flow. Refreshing the form does not request another code. A live unexpired challenge is reused on OAuth callback retries.
 
+### S-04A Add and verify a secondary contact phone
+Routes: `/accounts/phone/add/`, `/accounts/phone/verify/`
+Rules: authenticated active email accounts with a verified email and no verified phone may add or replace an unverified secondary phone. The existing account phone field is used; the donor profile displays only a mask and verification state. The separate `PHONE_CONTACT` OTP is six digits, one-time, expires after ten minutes and locks after five incorrect attempts; send and verify endpoints have separate IP throttles. Phone verification does not grant sharing consent. Replacing an unverified number withdraws any existing phone-sharing grant; the donor must re-grant it in Privacy settings after verification. A verified phone cannot be replaced by this flow. Email remains the sign-in and password-reset identifier.
+
 ### S-05 Dashboard
 Route: No separate dashboard route is currently mounted; `/app/` is the Find Donor page.
 Shows: own request summary, incoming contact requests (for donors), outgoing requests (for recipients), donor availability.
@@ -81,10 +86,10 @@ Rules: dashboard data scoped to authenticated user.
 
 ### S-06 Donor profile editor
 Route: `/app/donor-profile/`
-Fields: required blood group, optional donor-selected general donation area and source, separate consent for private area storage, availability, preferred contact channels, last donation date (optional self-reported), visibility consent.
+Fields: required blood group, optional donor-selected general donation area and source, separate consent for private area storage, availability, preferred contact channels, last donation date (optional self-reported), visibility consent, and owner-only masked account phone/verification state.
 Actions: Search/select a place, adjust and confirm a map pin, save, change or clear the selected area, pause donor profile, deactivate.
 States: no area selected, map/place lookup loading or unavailable, no general label found, confirmation required, storage consent declined/withdrawn, unsaved changes, validation error, save success.
-Rules: explain that profile data and location are self-reported, not independently verified and not medical clearance. Save only a general-area label and selected point after explicit confirmation and separate `donor_area_storage` consent. Do not request browser GPS or store an exact street address. The browser sends the donor's place query and selected pin coordinates directly to Google Maps Platform for the requested map/geocoding operation. The point, Place ID and source remain private and are not used in donor search; map-only profiles remain undiscoverable under the current administrative search rules. The owner may clear the selection to withdraw storage consent and remove its metadata. Deactivation continues to exclude the donor under existing visibility/availability rules.
+Rules: explain that profile data and location are self-reported, not independently verified and not medical clearance. In-app chat is available after acceptance. Phone contact is offered only when the account phone is verified and current phone-sharing consent is active; email sharing has separate consent. Contact details remain hidden in public search and are disclosed only after donor acceptance. Link to the account phone-verification flow when no verified phone exists and to Privacy settings for phone-sharing consent. Save only a general-area label and selected point after explicit confirmation and separate `donor_area_storage` consent. Do not request browser GPS or store an exact street address. The browser sends the donor's place query and selected pin coordinates directly to Google Maps Platform for the requested map/geocoding operation. The point, Place ID and source remain private and are not used in donor search; map-only profiles remain undiscoverable under the current administrative search rules. The owner may clear the selection to withdraw storage consent and remove its metadata. Deactivation continues to exclude the donor under existing visibility/availability rules.
 
 ### S-07 Donor search
 Route: `/app/`
@@ -109,10 +114,10 @@ Provider status: `/app/` and `/location-demo/` share the browser-side Google Map
 
 ### S-08 Donor public profile
 Route: `/app/donors/{public_id}/`
-Shows only consented public fields.
+Shows only consented public fields, including the donor's relevant blood-group and generalized-area information.
 Actions: Request contact, report profile, block user.
 States: profile hidden, unavailable, not found, contact already pending.
-Rules: use UUID/public identifier; do not disclose internal database IDs.
+Rules: use UUID/public identifier; do not disclose internal database IDs. Never show phone, email, exact address or coordinates on this public profile.
 
 ### S-09 Create blood request
 Route: `/app/requests/new/`
@@ -136,26 +141,40 @@ Rules: do not include or expose private recipient/donor data unnecessarily.
 
 ### S-12 Incoming contact requests
 Route: `/app/contact-requests/incoming/`
-Actions: View, accept, decline, report.
+Actions: View, accept, decline, report; open the request-specific conversation after acceptance.
 States: pending, accepted, declined, expired, cancelled.
-Rules: donor can decide only on requests addressed to them. Accept action must be atomic and idempotent.
+Rules: donor can decide only on requests addressed to them. Accept action must be atomic and idempotent. The donor reaches the same conversation as the requester from the accepted request.
 
 ### S-13 Outgoing contact requests
 Route: `/app/contact-requests/outgoing/`
-Actions: view status, cancel pending request, report.
-Rules: no private donor contact until accepted.
+Actions: view status, cancel pending request, report; after acceptance, open the connection and its conversation.
+Rules: no private donor contact or request-specific chat until accepted.
 
 ### S-14 Accepted connection detail
 Route: `/app/connections/{public_id}/`
-Shows: contact channels the donor explicitly chose to share, request context and status.
-Actions: copy/contact, mark coordination outcome, report/block.
-Rules: accepted contact does not mean donation occurred or donor is medically eligible. Do not expose more than consented fields.
+Shows: relevant public donor-profile details, request context and status. Show the donor's verified phone only to the requester when the donor's current phone-sharing consent permits it.
+Actions: requester may use a `tel:` Call action when the phone is disclosed; both participants may open the request-specific conversation.
+Rules: chat access does not depend on phone-sharing consent. Accepted contact does not mean donation occurred or donor is medically eligible. Do not expose more than consented fields. Preserve conversation history after request completion; disable sending when the blood request or connection is closed, and never reopen a closed connection.
+
+### S-20 Accepted-connection conversation (P5-07 Stages 1–4 implemented and focused-verified; overall feature incomplete)
+Route: `/app/connections/{connection_id}/chat/`
+Shows: text messages for the one conversation associated with the accepted connection, in chronological order. The page loads the latest 20 messages and supports loading older pages.
+Actions: read history and send a text message while the connection is active and its blood request remains open; refresh history to see new messages.
+States: empty conversation, active conversation, read-only after request/connection closure, loading, unavailable, validation/send error.
+Rules: only the requester and assigned donor may open the page; the API checks participant ownership and accepted/lifecycle state server-side on every operation. Message bodies render as text. Use no attachments, message editing/deletion UI, WebSockets or real-time infrastructure. A successfully sent message creates a generic in-app notification for only the other participant, linked to the authorized conversation and shown through the existing unread/read workflow; notification copy contains no message text or contact details. Message retention and account-deletion behavior are unresolved; production use is blocked until governance policy is approved.
+
+### S-21 Chat inbox (P5-07 UI enhancement; production release remains blocked)
+Route: `/app/connections/chat/`
+Shows: every accepted-connection conversation for which the active user is the requester or assigned donor, ordered by latest message activity. Each row shows the other participant's display name, blood-group request summary, latest message preview as escaped text, timestamp and a count of unread `CONNECTION_MESSAGE` notifications for that Connection when present.
+Actions: open the existing authorized conversation route `/app/connections/{connection_id}/chat/`.
+States: populated inbox, empty inbox explaining that chats appear after a donor accepts a contact request, and the shared server-rendered page/error response behavior.
+Rules: the queryset is participant-scoped and rechecks accepted status and request ownership. Do not include phone/email, exact location, private request details or other participants' conversations. The unread count is notification state (`read_at`), not a message read receipt; opening a conversation does not mark notifications read. The permanent sidebar link appears even when the inbox is empty. The page uses ordinary server-rendered navigation, not a separate client fetch or loading/error state. Retention/account-deletion policy remains unresolved and production-blocking.
 
 ### S-15 Notifications
 Route: `/app/notifications/`
 Actions: open related resource, mark read, notification preferences.
 States: empty, loading, failed.
-Rules: notification preview must not contain sensitive health details or private contact fields.
+Rules: notification preview must not contain sensitive health details or private contact fields. New-message notifications link to the request-specific conversation and remain generic.
 
 ### S-16 Profile and privacy settings
 Route: `/app/profile/`

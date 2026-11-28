@@ -5,6 +5,7 @@
   function initializeLocationPicker(root) {
     const find = (name) => root.querySelector(`[data-role="${name}"]`);
     const mapElement = find("map");
+    const mapDisclosure = find("map-disclosure");
     const mapFallback = find("map-fallback");
     const providerStatus = find("provider-status");
     const actionStatus = find("action-status");
@@ -62,6 +63,7 @@
     let autocompleteSessionToken = null;
     let addressInputInitialized = false;
     let suggestionTimer = null;
+    let blurCloseTimer = null;
     let suggestions = [];
     let activeSuggestionIndex = -1;
 
@@ -140,6 +142,8 @@
 
     const renderSuggestions = (results) => {
       if (!suggestionsElement || !locationInput) return;
+      window.clearTimeout(blurCloseTimer);
+      blurCloseTimer = null;
       closeSuggestions();
       suggestions = results
         .map((item) => item.placePrediction)
@@ -673,7 +677,8 @@
         }
       });
       locationInput.addEventListener("blur", () => {
-        window.setTimeout(closeSuggestions, 120);
+        window.clearTimeout(blurCloseTimer);
+        blurCloseTimer = window.setTimeout(closeSuggestions, 120);
       });
       if (searchAddressButton) searchAddressButton.addEventListener("click", searchTypedAddress);
     };
@@ -818,6 +823,16 @@
           streetViewControl: false,
           fullscreenControl: true,
         });
+        if (mapDisclosure) {
+          mapDisclosure.addEventListener("toggle", () => {
+            if (mapDisclosure.open && map && window.google?.maps?.event) {
+              window.google.maps.event.trigger(map, "resize");
+              if (candidate?.point) {
+                map.setCenter(candidate.point);
+              }
+            }
+          });
+        }
         marker = new google.maps.Marker({draggable: true});
         marker.addListener("dragend", (event) => {
           const point = asPoint(event.latLng.lat(), event.latLng.lng());

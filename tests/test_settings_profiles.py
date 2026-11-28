@@ -7,6 +7,8 @@ from django.conf import settings
 
 def test_test_profile_isolated_and_debug_disabled():
     assert settings.DEBUG is False
+    assert settings.PASSWORD_RESET_REQUEST_THROTTLE_LIMIT == 10
+    assert settings.PASSWORD_RESET_REQUEST_THROTTLE_WINDOW_SECONDS == 3600
     assert settings.SECRET_KEY
     assert settings.PASSWORD_HASHERS == ["django.contrib.auth.hashers.MD5PasswordHasher"]
     assert "django.middleware.csrf.CsrfViewMiddleware" in settings.MIDDLEWARE
@@ -77,6 +79,7 @@ def test_development_throttle_overrides_are_large_and_production_does_not_load_t
     development_environment.update(
         {
             "DJANGO_SETTINGS_MODULE": "config.settings.development",
+            "DJANGO_DEBUG": "true",
             "DATABASE_URL": "postgresql://test:test@db:5432/bloodconnect",
             "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
         }
@@ -87,8 +90,10 @@ def test_development_throttle_overrides_are_large_and_production_does_not_load_t
             "-c",
             "import django; django.setup(); from django.conf import settings; "
             "assert settings.DEBUG; "
-            "assert len(settings.DEVELOPMENT_THROTTLE_OVERRIDES) == 17; "
+            "assert len(settings.DEVELOPMENT_THROTTLE_OVERRIDES) == 16; "
             "assert all(v == (1000, 3600) for v in settings.DEVELOPMENT_THROTTLE_OVERRIDES.values()); "
+            "assert settings.PASSWORD_RESET_REQUEST_THROTTLE_LIMIT == 20; "
+            "assert settings.PASSWORD_RESET_REQUEST_THROTTLE_WINDOW_SECONDS == 3600; "
             "assert settings.DEVELOPMENT_VERIFICATION_SEND_COOLDOWN_SECONDS == 0; "
             "assert settings.DEVELOPMENT_VERIFICATION_MAX_SENDS_PER_HOUR == 1000; "
             "assert len(settings.ACCOUNT_RATE_LIMITS) == 12; "
@@ -100,6 +105,31 @@ def test_development_throttle_overrides_are_large_and_production_does_not_load_t
         env=development_environment,
     )
     assert development_result.returncode == 0, development_result.stderr
+
+    debug_disabled_environment = os.environ.copy()
+    debug_disabled_environment.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.development",
+            "DJANGO_DEBUG": "false",
+            "DATABASE_URL": "postgresql://test:test@db:5432/bloodconnect",
+            "EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+        }
+    )
+    debug_disabled_result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "assert settings.DEBUG is False; "
+            "assert settings.PASSWORD_RESET_REQUEST_THROTTLE_LIMIT == 10; "
+            "assert 'password-reset' not in settings.DEVELOPMENT_THROTTLE_OVERRIDES",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=debug_disabled_environment,
+    )
+    assert debug_disabled_result.returncode == 0, debug_disabled_result.stderr
 
     production_environment = os.environ.copy()
     production_environment.update(
@@ -125,7 +155,9 @@ def test_development_throttle_overrides_are_large_and_production_does_not_load_t
             "from allauth.account import app_settings; "
             "assert app_settings.RATE_LIMITS['signup'] == '20/m/ip'; "
             "assert app_settings.RATE_LIMITS['login_failed'] == '10/m/ip,5/300s/key'; "
-            "assert settings.REGISTRATION_THROTTLE_LIMIT == 5",
+            "assert settings.REGISTRATION_THROTTLE_LIMIT == 5; "
+            "assert settings.PASSWORD_RESET_REQUEST_THROTTLE_LIMIT == 10; "
+            "assert settings.PASSWORD_RESET_REQUEST_THROTTLE_WINDOW_SECONDS == 3600",
         ],
         check=False,
         capture_output=True,

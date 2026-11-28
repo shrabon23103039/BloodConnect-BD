@@ -175,11 +175,10 @@ def test_profile_area_picker_login_csrf_and_owner_save(live_server):
         expect(form.locator("input[name='share_email_after_accept']")).to_have_attribute(
             "aria-describedby", "profile-contact-help"
         )
-        expect(page.get_by_role("heading", name="Blood & location")).to_be_visible()
         expect(form.locator("select[name='division']")).to_have_count(0)
         expect(form.locator("select[name='district']")).to_have_count(0)
         expect(form.locator("[data-role='use-my-location']")).to_have_count(0)
-        expect(form.locator("[data-role='empty-state']")).to_be_visible()
+        expect(form.locator("[data-role='map']")).not_to_be_visible()
         form.locator("input[name='csrfmiddlewaretoken']").evaluate("element => element.remove()")
         with page.expect_navigation(wait_until="load") as csrf_navigation:
             form.evaluate("element => element.requestSubmit()")
@@ -190,9 +189,6 @@ def test_profile_area_picker_login_csrf_and_owner_save(live_server):
         form.locator("select[name='blood_group']").select_option(BloodGroup.O_POSITIVE)
         form.locator("select[name='availability_status']").select_option(
             AvailabilityStatus.AVAILABLE
-        )
-        form.locator("select[name='preferred_contact_method']").select_option(
-            PreferredContactMethod.IN_APP
         )
         form.locator("input[name='visibility_enabled']").check()
         form.locator("input[name='public_alias']").fill("Synthetic Browser Donor")
@@ -209,8 +205,10 @@ def test_profile_area_picker_login_csrf_and_owner_save(live_server):
         set_hidden("google_place_id", "synthetic-browser-place")
         set_hidden("location_source", "GOOGLE_PLACE")
         set_hidden("location_confirmed", "on")
-        form.locator("input[name='store_donation_area']").check()
-        form.get_by_role("button", name="Save profile").click()
+        form.locator("input[name='store_donation_area']").evaluate(
+            "element => { element.checked = true; }"
+        )
+        form.get_by_role("button", name="Save donor profile").click()
         expect(page.get_by_text("Your donor profile has been saved", exact=False)).to_be_visible()
         browser.close()
 
@@ -236,8 +234,9 @@ def test_donor_profile_form_matches_responsive_workspace_layout(live_server, tmp
         login(page, live_server, user.email)
         page.goto(f"{live_server.url}{reverse('donors:profile')}")
         expect(page.get_by_role("heading", name="Create Donor Profile")).to_be_visible()
-        expect(page.get_by_role("heading", name="Quick tips")).to_be_visible()
-        expect(page.get_by_role("status").filter(has_text="Map search is unavailable right now.")).to_be_visible()
+        expect(page.get_by_role("heading", name="Quick tips")).to_have_count(0)
+        expect(page.locator("[data-role='map']")).not_to_be_visible()
+        expect(page.get_by_text("Choose on map")).to_be_visible()
         expect(page.get_by_text("GOOGLE_MAPS_BROWSER_API_KEY")).to_have_count(0)
         expect(page.get_by_role("link", name="Back to Find Donors")).to_have_attribute(
             "href", reverse("donors:search")
@@ -245,7 +244,7 @@ def test_donor_profile_form_matches_responsive_workspace_layout(live_server, tmp
         expect(page.get_by_role("link", name="Cancel")).to_have_attribute(
             "href", reverse("donors:profile")
         )
-        expect(page.get_by_role("button", name="Save Profile")).to_be_visible()
+        expect(page.get_by_role("button", name="Save donor profile")).to_be_visible()
         expect(page.locator(".app-sidebar .app-nav-link[aria-current='page']")).to_have_text(
             "Donor profile"
         )
@@ -257,21 +256,12 @@ def test_donor_profile_form_matches_responsive_workspace_layout(live_server, tmp
             assert dimensions["page"] <= dimensions["viewport"], (
                 f"Profile editor overflows at {width}px: {dimensions}"
             )
-            heading_sizes = page.locator(".profile-card-heading h2").evaluate_all(
-                "elements => elements.map(element => parseFloat(getComputedStyle(element).fontSize))"
-            )
-            assert all(size >= (19 if width <= 520 else 22) for size in heading_sizes), (
-                f"Section heading is too small at {width}px: {heading_sizes}"
-            )
             action_heights = page.locator(".profile-form-actions .btn").evaluate_all(
                 "elements => elements.map(element => element.getBoundingClientRect().height)"
             )
             assert all(height >= 44 for height in action_heights), (
                 f"Profile action is too small at {width}px: {action_heights}"
             )
-            assert page.locator("[data-role='confirm-location']").evaluate(
-                "element => element.getBoundingClientRect().height"
-            ) >= 44, f"Location confirmation target is too small at {width}px"
             card_edges = page.locator(".profile-form-card").evaluate_all(
                 "elements => elements.map(element => element.getBoundingClientRect().right)"
             )
@@ -398,6 +388,8 @@ def test_donor_profile_uses_places_and_pin_coordinates_without_geocoding(live_se
         suggestion_option.click()
         expect(form.locator("[data-role='confirm-location']")).to_be_enabled()
         expect(search).to_have_value("Dhanmondi")
+        expect(form.locator("[data-role='map']")).not_to_be_visible()
+        page.get_by_text("Choose on map").click()
         expect(form.locator("[data-role='map']")).to_be_visible()
         expect(form.locator("input[name='donation_area_latitude']")).to_have_value("")
         expect(form.locator("input[name='donation_area_longitude']")).to_have_value("")

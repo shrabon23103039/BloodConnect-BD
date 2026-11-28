@@ -2,6 +2,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.accounts.models import AccountStatus
 
@@ -121,13 +122,22 @@ class UserIdentityTests(TestCase):
                 display_name="Second Phone",
             )
 
-    def test_database_check_constraint_rejects_two_identifiers(self):
+    def test_database_check_constraint_allows_secondary_phone_but_requires_an_identifier(self):
+        user = User.objects.create(
+            email="both@example.test",
+            phone_e164="+8801700000000",
+            display_name="Email with Secondary Phone",
+            password="!",
+        )
+        self.assertEqual(user.email, "both@example.test")
+        self.assertEqual(user.phone_e164, "+8801700000000")
+
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
                 User.objects.create(
-                    email="both@example.test",
-                    phone_e164="+8801700000000",
-                    display_name="Invalid Both",
+                    email=None,
+                    phone_e164=None,
+                    display_name="No Identifier",
                     password="!",
                 )
 
@@ -159,6 +169,30 @@ class UserIdentityTests(TestCase):
         user.account_status = AccountStatus.ACTIVE
         user.save(update_fields=["account_status", "updated_at"])
         self.assertEqual(authenticate(username=user.email, password=password), user)
+
+    def test_secondary_phone_does_not_change_email_login_identifier(self):
+        password = "Synthetic-Password-Only-For-Test!"
+        user = User.objects.create_user(
+            email="secondary-phone-login@example.test",
+            display_name="Secondary Phone Login",
+            password=password,
+        )
+        user.account_status = AccountStatus.ACTIVE
+        user.email_verified_at = timezone.now()
+        user.phone_e164 = "+8801700000099"
+        user.phone_verified_at = timezone.now()
+        user.save(
+            update_fields=[
+                "account_status",
+                "email_verified_at",
+                "phone_e164",
+                "phone_verified_at",
+                "updated_at",
+            ]
+        )
+
+        self.assertEqual(authenticate(username=user.email, password=password), user)
+        self.assertIsNone(authenticate(username=user.phone_e164, password=password))
 
     def test_superuser_creation_sets_required_permissions_and_active_status(self):
         user = User.objects.create_superuser(

@@ -7,16 +7,18 @@
   <meta name="theme-color" content="#9f1d20">
   <meta name="description" content="BloodConnect BD helps people discover potential blood donors and request contact with donor consent.">
   <title>{% block title %}BloodConnect BD{% endblock %}</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/site.css' %}">
   {% if user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/authenticated_app.css' %}">{% endif %}
   {% block extra_head %}{% endblock %}
   {% if not user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/public_web.css' %}">{% endif %}
+  {% block extra_public_head %}{% endblock %}
 </head>
 <body{% if not user.is_authenticated %} class="public-site"{% endif %}>
   <a class="skip-link" href="#main-content">Skip to main content</a>
   {% if user.is_authenticated %}
-  <div class="app-shell{% if request.resolver_match.url_name == 'home' or request.resolver_match.namespace == 'donors' and request.resolver_match.url_name == 'search' or request.resolver_match.namespace == 'donors' and request.resolver_match.url_name == 'profile' or request.resolver_match.namespace == 'requests' or request.resolver_match.namespace == 'connections' or request.resolver_match.namespace == 'notifications' or request.resolver_match.namespace == 'governance' or request.resolver_match.url_name == 'google_link' %} app-shell--redesigned-workspace{% endif %}">
+  <div class="app-shell{% if request.resolver_match.url_name == 'home' or request.resolver_match.namespace == 'donors' and request.resolver_match.url_name == 'search' or request.resolver_match.namespace == 'donors' and request.resolver_match.url_name == 'profile' or request.resolver_match.namespace == 'requests' or request.resolver_match.namespace == 'connections' or request.resolver_match.namespace == 'notifications' or request.resolver_match.namespace == 'governance' or request.resolver_match.url_name == 'google_link' or request.resolver_match.url_name == 'phone_add' or request.resolver_match.url_name == 'phone_verify' or request.resolver_match.url_name == 'connection_conversation' or request.resolver_match.url_name == 'connection_inbox' %} app-shell--redesigned-workspace{% endif %}">
     <aside class="app-sidebar" aria-label="Application navigation">
       <a class="app-brand" href="{% url 'home' %}"><span class="app-brand-mark" aria-hidden="true">B</span><span>BloodConnect <small>BD</small></span></a>
       {% include "_app_navigation.html" with mobile=False %}

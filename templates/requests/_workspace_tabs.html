@@ -7,7 +7,7 @@
     <a href="{% url 'connections:incoming' %}"{% if current.url_name == 'incoming' or current.url_name == 'incoming_detail' %} aria-current="page" class="is-active"{% endif %}>
       Incoming <span class="request-tab-count">{{ incoming_contact_request_count|default:0 }}</span>
     </a>
-    <a href="{% url 'connections:outgoing' %}"{% if current.url_name == 'outgoing' or current.url_name == 'outgoing_detail' or current.url_name == 'connection_detail' or current.namespace == 'connections' and current.url_name == 'create' %} aria-current="page" class="is-active"{% endif %}>
+    <a href="{% url 'connections:outgoing' %}"{% if current.url_name == 'outgoing' or current.url_name == 'outgoing_detail' or current.url_name == 'connection_detail' or current.url_name == 'connection_conversation' or current.namespace == 'connections' and current.url_name == 'create' %} aria-current="page" class="is-active"{% endif %}>
       Outgoing <span class="request-tab-count">{{ outgoing_contact_request_count|default:0 }}</span>
     </a>
   </div>

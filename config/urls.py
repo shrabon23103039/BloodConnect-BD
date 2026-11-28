@@ -44,9 +44,19 @@ urlpatterns = [
     path("app/moderation/", include("apps.moderation.urls")),
     path("app/operations/", include("apps.analytics.urls")),
     path(
+        "app/connections/chat/",
+        connection_views.connection_inbox,
+        name="connection_inbox",
+    ),
+    path(
         "app/connections/<uuid:connection_id>/",
         connection_views.accepted_connection_detail,
         name="connection_detail",
+    ),
+    path(
+        "app/connections/<uuid:connection_id>/chat/",
+        connection_views.connection_conversation,
+        name="connection_conversation",
     ),
     path("app/", include("apps.donors.urls")),
     path("app/settings/", include("apps.governance.urls")),

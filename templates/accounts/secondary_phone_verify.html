@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Verify phone number · BloodConnect BD{% endblock %}
+{% block content %}
+<main class="app-utility-page app-account-page">
+  <header class="app-page-header">
+    <div>
+      <p class="app-page-eyebrow">Account access</p>
+      <h1>Verify phone number</h1>
+      <p>Enter the one-time code sent to {{ phone_display }}.</p>
+    </div>
+  </header>
+  <section class="app-section-card app-settings-card">
+    {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+    {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    <p>The six-digit code expires after ten minutes and can be used once. Five incorrect attempts invalidate it. Verifying your number does not grant phone-sharing consent.</p>
+    <form method="post" class="app-settings-form">
+      {% csrf_token %}
+      <div class="mb-3">
+        {{ form.code.label_tag }}
+        {{ form.code }}
+        {% for error in form.code.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="app-action-bar"><button class="btn btn-brand" type="submit">Verify phone number</button></div>
+    </form>
+    <p class="app-utility-link"><a href="{% url 'accounts:phone_add' %}">Change number or request another code</a></p>
+  </section>
+</main>
+{% endblock %}

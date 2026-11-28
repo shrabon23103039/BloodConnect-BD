@@ -267,6 +267,16 @@ body.public-site .footer-copyright { margin: 0; white-space: nowrap; }
 .public-auth-secondary a { color: var(--bc-primary); font-weight: 700; }
 .public-auth-secondary a:hover { color: var(--bc-primary-hover); }
 
+.password-reset-requirements { display: grid; gap: .24rem; margin: .12rem 0 0; padding: 0; list-style: none; }
+.password-reset-requirements li { display: grid; min-width: 0; grid-template-columns: .9rem minmax(0, 1fr); align-items: center; gap: .45rem; color: var(--bc-muted); font-size: .82rem; line-height: 1.35; white-space: nowrap; }
+.password-reset-requirement__icon { display: grid; width: .9rem; height: .9rem; place-items: center; color: #98a2b3; }
+.password-reset-requirement__icon::before { width: .68rem; height: .68rem; border: 1.5px solid currentColor; border-radius: 50%; content: ""; }
+.password-reset-requirements li[data-state="met"] .password-reset-requirement__icon { color: var(--bc-success); }
+.password-reset-requirements li[data-state="met"] .password-reset-requirement__icon::before { width: auto; height: auto; border: 0; content: "✓"; font-size: .86rem; font-weight: 800; line-height: 1; }
+.password-reset-confirmation-help { margin-top: .08rem; }
+.password-reset-confirmation-feedback { margin: .08rem 0 0; color: #9c2028; font-size: .88rem; line-height: 1.4; }
+.password-reset-confirmation-feedback:not([hidden]) { display: block; }
+
 @media (max-width: 991.98px) {
   body.public-site .site-header .navbar > .container { width: calc(100% - 2rem); min-height: 64px; padding: .45rem .78rem; }
   body.public-site .brand-mark { gap: .55rem; padding-right: 0; border: 0; font-size: clamp(1.02rem, 2.8vw, 1.25rem); }

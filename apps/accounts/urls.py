@@ -13,6 +13,8 @@ urlpatterns = [
     path("register/submitted/", views.registration_submitted, name="registration_submitted"),
     path("verify/request/", views.verification_start, name="verification_start"),
     path("verify/", views.verify_account, name="verify"),
+    path("phone/add/", views.add_secondary_phone, name="phone_add"),
+    path("phone/verify/", views.verify_secondary_phone, name="phone_verify"),
     path("login/", views.ThrottledLoginView.as_view(), name="login"),
     path("google/link/", views.google_link, name="google_link"),
     path("logout/", auth_views.LogoutView.as_view(next_page=reverse_lazy("home")), name="logout"),

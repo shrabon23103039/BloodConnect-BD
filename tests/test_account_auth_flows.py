@@ -1,8 +1,12 @@
 """Registration, session authentication, password reset and throttling tests."""
 
+import json
 import re
+import time
 
-from django.contrib.auth import get_user_model
+from allauth.socialaccount.models import SocialAccount
+from django.conf import settings
+from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
@@ -395,6 +399,120 @@ class AccountAuthFlowTests(TestCase):
         self.assertNotIn("_auth_user_id", other_session_client.session)
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_google_only_account_can_set_local_password_and_keep_google_link(self):
+        user = User.objects.create_user(
+            email="google.password.setup@example.test",
+            display_name="Synthetic Google Account",
+            password=None,
+        )
+        user.account_status = AccountStatus.ACTIVE
+        user.email_verified_at = timezone.now()
+        user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+        google_account = SocialAccount.objects.create(
+            user=user,
+            provider="google",
+            uid="synthetic-google-password-setup",
+        )
+        self.assertFalse(user.has_usable_password())
+        self.assertIsNone(
+            authenticate(username=user.email, password="unusable-before-reset")
+        )
+
+        requested = self.client.post(
+            reverse("accounts:password_reset"),
+            {"email": "GOOGLE.PASSWORD.SETUP@EXAMPLE.TEST"},
+        )
+
+        self.assertRedirects(requested, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        path_match = re.search(
+            r"http://testserver(/accounts/password-reset/[^\s]+)",
+            mail.outbox[0].body,
+        )
+        self.assertIsNotNone(path_match)
+        reset_page = self.client.get(path_match.group(1), follow=True)
+        self.assertEqual(reset_page.status_code, 200)
+        new_password = "Local-Password-For-Google!4837"
+        completed = self.client.post(
+            reset_page.request["PATH_INFO"],
+            {"new_password1": new_password, "new_password2": new_password},
+        )
+        self.assertRedirects(completed, reverse("accounts:password_reset_complete"))
+
+        user.refresh_from_db()
+        self.assertTrue(user.has_usable_password())
+        self.assertTrue(user.check_password(new_password))
+        self.assertIsNotNone(authenticate(username=user.email, password=new_password))
+        self.assertTrue(
+            SocialAccount.objects.filter(
+                pk=google_account.pk, user=user, provider="google"
+            ).exists()
+        )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_calls_email_send_for_eligible_account(self):
+        from unittest.mock import patch
+
+        from apps.accounts.forms import AccountPasswordResetForm
+
+        user = self.create_active_user()
+        original_send_mail = AccountPasswordResetForm.send_mail
+        calls = []
+
+        def tracked_send_mail(form, *args, **kwargs):
+            calls.append(True)
+            return original_send_mail(form, *args, **kwargs)
+
+        with patch.object(AccountPasswordResetForm, "send_mail", tracked_send_mail):
+            with self.assertLogs("bloodconnect.password_reset", level="INFO") as logs:
+                response = self.client.post(
+                    reverse("accounts:password_reset"), {"email": user.email}
+                )
+
+        self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(calls, [True])
+        self.assertEqual(len(mail.outbox), 1)
+        result_event = next(
+            record for record in logs.records
+            if getattr(record, "event", "") == "password_reset_delivery_result"
+        )
+        from config.logging import JsonFormatter
+
+        payload = json.loads(JsonFormatter().format(result_event))
+        self.assertEqual(payload["message_count"], 1)
+        self.assertEqual(payload["sent_count"], 1)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_confirmation_keeps_server_password_validation(self):
+        user = self.create_active_user()
+        requested = self.client.post(
+            reverse("accounts:password_reset"), {"email": user.email}
+        )
+        self.assertRedirects(requested, reverse("accounts:password_reset_done"))
+        path_match = re.search(
+            r"http://testserver(/accounts/password-reset/[^\s]+)",
+            mail.outbox[0].body,
+        )
+        self.assertIsNotNone(path_match)
+        reset_page = self.client.get(path_match.group(1), follow=True)
+        confirm_path = reset_page.request["PATH_INFO"]
+
+        rejected = self.client.post(
+            confirm_path,
+            {"new_password1": "abc", "new_password2": "abc"},
+        )
+
+        self.assertEqual(rejected.status_code, 200)
+        self.assertContains(rejected, "at least 8 characters")
+        self.assertContains(rejected, 'data-password-rule="minimum-length"')
+        self.assertContains(rejected, 'data-state="neutral"')
+        self.assertContains(rejected, "not yet satisfied")
+        self.assertNotContains(rejected, "Failed")
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(PASSWORD))
+        self.assertFalse(user.check_password("abc"))
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_password_reset_delivery_failure_is_generic_and_redacted(self):
         from unittest.mock import patch
 
@@ -416,6 +534,25 @@ class AccountAuthFlowTests(TestCase):
         self.assertNotIn(user.email, "\n".join(logs.output))
         self.assertNotIn("synthetic SMTP failure", "\n".join(logs.output))
         self.assertNotIn("Traceback", "\n".join(logs.output))
+        self.assertEqual(logs.records[0].event, "password_reset_delivery_failed")
+        self.assertEqual(logs.records[0].error_type, "OSError")
+        self.assertEqual(logs.records[0].message_count, 1)
+        self.assertTrue(logs.records[0].send_attempted)
+        self.assertEqual(
+            logs.records[0].sanitized_error,
+            "Password reset email delivery failed.",
+        )
+        from config.logging import JsonFormatter
+
+        payload = json.loads(JsonFormatter().format(logs.records[0]))
+        self.assertEqual(payload["event"], "password_reset_delivery_failed")
+        self.assertEqual(payload["error_type"], "OSError")
+        self.assertEqual(payload["message_count"], 1)
+        self.assertTrue(payload["send_attempted"])
+        self.assertEqual(
+            payload["sanitized_error"], "Password reset email delivery failed."
+        )
+        self.assertNotIn("message", payload)
 
     @override_settings(PASSWORD_RESET_TIMEOUT=-1)
     def test_expired_email_reset_link_is_rejected(self):
@@ -448,6 +585,49 @@ class AccountAuthFlowTests(TestCase):
             self.client.get(reverse("accounts:password_reset_done")),
             "If an active account matches",
         )
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_password_reset_inactive_unverified_and_unlinked_passwordless_are_ineligible(
+        self,
+    ):
+        inactive = self.create_active_user(email="inactive.reset@example.test")
+        inactive.account_status = AccountStatus.PENDING
+        inactive.save(update_fields=["account_status", "updated_at"])
+
+        unverified = self.create_active_user(email="unverified.reset@example.test")
+        unverified.email_verified_at = None
+        unverified.save(update_fields=["email_verified_at", "updated_at"])
+
+        unlinked_passwordless = User.objects.create_user(
+            email="unlinked.passwordless@example.test",
+            display_name="Synthetic Unlinked Account",
+            password=None,
+        )
+        unlinked_passwordless.account_status = AccountStatus.ACTIVE
+        unlinked_passwordless.email_verified_at = timezone.now()
+        unlinked_passwordless.save(
+            update_fields=["account_status", "email_verified_at", "updated_at"]
+        )
+
+        for email in (
+            inactive.email,
+            unverified.email,
+            unlinked_passwordless.email,
+            "unknown.reset@example.test",
+        ):
+            with self.subTest(account=email):
+                response = self.client.post(
+                    reverse("accounts:password_reset"), {"email": email}
+                )
+                self.assertRedirects(
+                    response, reverse("accounts:password_reset_done")
+                )
+                self.assertContains(
+                    self.client.get(reverse("accounts:password_reset_done")),
+                    "If an active account matches",
+                )
+
+        self.assertEqual(mail.outbox, [])
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_password_reset_requires_an_active_verified_email(self):
@@ -497,7 +677,8 @@ class AccountAuthFlowTests(TestCase):
             self.assertEqual(response.status_code, 302)
         self.assertEqual(self.post_registration(email="sixth@example.test").status_code, 429)
 
-        for _ in range(5):
+        self.assertEqual(settings.PASSWORD_RESET_REQUEST_THROTTLE_LIMIT, 10)
+        for _ in range(settings.PASSWORD_RESET_REQUEST_THROTTLE_LIMIT):
             response = self.client.post(
                 reverse("accounts:password_reset"), {"email": "unknown@example.test"}
             )
@@ -506,4 +687,103 @@ class AccountAuthFlowTests(TestCase):
             reverse("accounts:password_reset"), {"email": "unknown@example.test"}
         )
         self.assertEqual(limited.status_code, 429)
-        self.assertEqual(limited["Retry-After"], "3600")
+        self.assertNotIn("Retry-After", limited)
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        PASSWORD_RESET_REQUEST_THROTTLE_LIMIT=3,
+        PASSWORD_RESET_REQUEST_THROTTLE_WINDOW_SECONDS=3600,
+    )
+    def test_password_reset_allows_configured_requests_then_returns_accessible_limit(self):
+        user = self.create_active_user()
+
+        for _ in range(3):
+            response = self.client.post(
+                reverse("accounts:password_reset"), {"email": user.email}
+            )
+            self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 3)
+
+        limited = self.client.post(
+            reverse("accounts:password_reset"), {"email": user.email}
+        )
+
+        self.assertEqual(limited.status_code, 429)
+        self.assertContains(
+            limited,
+            "Too many password reset requests. Please try again later.",
+            status_code=429,
+        )
+        self.assertContains(limited, 'role="alert"', status_code=429)
+        self.assertNotContains(limited, "try again in", status_code=429)
+        self.assertNotIn("Retry-After", limited)
+        self.assertEqual(len(mail.outbox), 3)
+
+    @override_settings(
+        PASSWORD_RESET_REQUEST_THROTTLE_LIMIT=2,
+        PASSWORD_RESET_REQUEST_THROTTLE_WINDOW_SECONDS=1,
+    )
+    def test_password_reset_throttle_resets_after_configured_window(self):
+        for _ in range(2):
+            response = self.client.post(
+                reverse("accounts:password_reset"),
+                {"email": "unknown@example.test"},
+            )
+            self.assertEqual(response.status_code, 302)
+
+        limited = self.client.post(
+            reverse("accounts:password_reset"),
+            {"email": "unknown@example.test"},
+        )
+        self.assertEqual(limited.status_code, 429)
+        self.assertNotIn("Retry-After", limited)
+
+        time.sleep(1.1)
+        after_window = self.client.post(
+            reverse("accounts:password_reset"),
+            {"email": "unknown@example.test"},
+        )
+        self.assertRedirects(after_window, reverse("accounts:password_reset_done"))
+
+    def test_reset_confirmation_and_phone_otp_throttles_remain_separate(self):
+        user = self.create_active_user()
+        uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
+        invalid_token_url = reverse(
+            "accounts:password_reset_confirm",
+            kwargs={"uidb64": uidb64, "token": "invalid-token"},
+        )
+        for _ in range(10):
+            self.assertEqual(self.client.get(invalid_token_url).status_code, 200)
+        self.assertEqual(self.client.get(invalid_token_url).status_code, 429)
+
+        phone_reset_url = reverse("accounts:phone_password_reset")
+        for _ in range(5):
+            self.assertEqual(
+                self.client.post(
+                    phone_reset_url, {"phone_e164": "+8801700000123"}
+                ).status_code,
+                200,
+            )
+        self.assertEqual(
+            self.client.post(
+                phone_reset_url, {"phone_e164": "+8801700000123"}
+            ).status_code,
+            429,
+        )
+
+        verify_url = reverse("accounts:phone_password_reset_verify")
+        for _ in range(10):
+            self.assertEqual(
+                self.client.post(
+                    verify_url,
+                    {"phone_e164": "+8801700000123", "code": "000000"},
+                ).status_code,
+                200,
+            )
+        self.assertEqual(
+            self.client.post(
+                verify_url,
+                {"phone_e164": "+8801700000123", "code": "000000"},
+            ).status_code,
+            429,
+        )

@@ -30,6 +30,8 @@ User 1---* ContactRequest (recipient)
 DonorProfile 1---* ContactRequest (donor)
 BloodRequest 1---* ContactRequest
 ContactRequest 1---0..1 Connection
+Connection 1---0..1 ChatConversation
+ChatConversation 1---* ChatMessage
 User 1---* Notification
 User 1---* UserReport (reporter)
 User 1---* UserBlock (blocker)
@@ -38,6 +40,8 @@ Location 1---* DonorProfile / BloodRequest / Organization
 User 1---* ConsentRecord
 User 1---* AuditEvent (actor, nullable for system events)
 ```
+
+Local chat-demo seeding may create an explicitly labeled, inactive synthetic Division → District pair under ADR-038. Those rows carry local-demo source metadata, are never official administrative records, and are excluded from active location selectors and donor discovery. They are permitted only as references for local synthetic demo profiles and requests; do not activate or promote them.
 
 ## 3. Tables
 
@@ -48,8 +52,8 @@ Custom Django user model. Create before first migration.
 | Column | Type | Constraints |
 |---|---|---|
 | `id` | UUID | PK |
-| `email` | varchar(254) | nullable only if phone auth selected; normalized unique when present |
-| `phone_e164` | varchar(16) | nullable only if email auth selected; normalized unique when present |
+| `email` | varchar(254) | nullable only for phone-only accounts; normalized unique when present |
+| `phone_e164` | varchar(16) | nullable for accounts without a phone; normalized unique when present; may be a verified contact-only secondary phone when email is present |
 | `password` | varchar(128) | Django encoded password |
 | `display_name` | varchar(120) | required |
 | `account_status` | varchar(20) | `PENDING`, `ACTIVE`, `SUSPENDED`, `DEACTIVATED` |
@@ -64,7 +68,8 @@ Custom Django user model. Create before first migration.
 Indexes/constraints:
 - Unique normalized email when not null.
 - Unique normalized phone when not null.
-- Check: at least one login identifier exists.
+- Check: at least one identifier exists.
+- Registration still creates exactly one login identifier. When both values exist, email remains the login and password-reset identifier; the secondary phone is contact-only.
 - Index on `account_status`.
 
 ### 3.2 `locations_location`
@@ -161,6 +166,8 @@ Indexes:
 - `(visibility_enabled, profile_status)`
 
 Constraints and access:
+- **P5-07 phone-consent source of truth (Stage 1):** the latest append-only `PHONE_SHARE_AFTER_ACCEPT` ConsentRecord grant plus verified-phone status is authoritative. The donor-profile `share_phone_after_accept` Boolean is retained for existing-row compatibility but is no longer read or written by profile editing or phone disclosure. Privacy settings remains the sole consent control; the profile links to it and never grants phone sharing.
+- **ADR-039 secondary phone:** an authenticated active, verified-email account may add or replace an unverified `phone_e164` value and must complete the dedicated `PHONE_CONTACT` challenge before it is treated as verified. The flow does not add a phone column or consent source. A verified phone cannot be replaced by this flow. Any prior phone-sharing grant is withdrawn when an unverified phone is set and must be granted again after verification.
 - Latitude/longitude must both be null or both be present and within WGS84 coordinate ranges. A saved point requires a non-empty general-area label, allowed source and confirmation timestamp; an unsaved point requires related fields to be blank.
 - The profile picker stores a point only after explicit confirmation and current, revocable `donor_area_storage` consent. The timestamp is set by the server, not accepted from the browser. The picker does not request GPS and does not implement distance matching.
 - Only the owner's private profile form may read or update the point, Place ID, label, source and timestamp. Public donor/search serializers, templates, admin exports, logs and errors never include the point or Place ID. Clearing the area removes all point metadata and records consent withdrawal.
@@ -254,6 +261,21 @@ Indexes/constraints:
 
 Create atomically after contact request acceptance. Do not duplicate donor phone/email into this table; retrieve only verified, currently consented fields through the recipient-scoped disclosure service at read time. Contact consent withdrawal takes effect immediately.
 
+### 3.6a P5-07 chat tables (Stage 1 implemented; migration not applied)
+
+Stage 1 adds one `connections_chatconversation` per accepted `Connection` and `connections_chatmessage` rows linked to that conversation:
+
+- Conversation: UUID primary key, unique Connection foreign key, creation/update timestamps.
+- Message: UUID primary key, Conversation foreign key, author User foreign key, text body up to 2,000 characters, creation timestamp, non-empty database constraint, and index by conversation and creation time.
+- The Connection-to-ContactRequest-to-BloodRequest relationship supplies request-specific context. Do not key a thread only by the two user accounts or duplicate the BloodRequest reference.
+- Migration `connections.0003_conversation_message` backfills one conversation for each existing accepted Connection, including closed/reported Connections; pending, declined, cancelled, and expired requests are excluded. The backfill tolerates reruns through the database uniqueness constraint. It has not been applied to any persistent database.
+- `connections.0003_conversation_message` is intentionally irreversible. Django refuses to reverse it with `IrreversibleError` before dropping either chat table, so a failed Django rollback leaves the migration and data intact. Keep the migration and schema when rolling back application code. Manually dropping `connections_chatmessage` deletes message rows; dropping `connections_chatconversation` removes thread records and may be blocked by the Message foreign key unless forcibly cascaded. Do not manually drop tables or remove the migration record as a rollback shortcut.
+- Services verify active account, requester/donor participation, accepted ContactRequest, and that the BloodRequest is owned by the ContactRequest recipient. Sending additionally requires an active Connection, an open and unexpired BloodRequest, and a bounded non-empty body; authorized participants may read history after closure/completion.
+- Conversation, Message, author and Connection references use `PROTECT` to avoid accidental cascading loss while retention policy is undecided. This is a conservative interim safeguard, not an approved account-deletion policy.
+- Consequence: Django ORM deletion of a referenced User, Connection, or Conversation raises `ProtectedError`; in particular, deleting either participant is blocked by existing protected request/profile relationships and, for message authors, the Message-to-User relation. Deleting a Conversation is blocked while Messages reference it. This does not prevent raw SQL, database-operator actions, or backup restoration from changing or reintroducing records.
+- No attachment, edit or deletion fields/UI are included. Do not copy contact details into messages or notifications.
+- **Retention/deletion is unresolved:** production release is blocked until policy covers lawful basis, retention, user deletion, backups, and preservation exceptions. No TTL or indefinite retention is implied.
+
 ### 3.7 `notifications_notification`
 
 | Column | Type | Constraints |
@@ -265,6 +287,7 @@ Create atomically after contact request acceptance. Do not duplicate donor phone
 | `body` | varchar(300) | minimized; no sensitive data |
 | `resource_type` | varchar(40) | nullable |
 | `resource_id` | UUID | nullable |
+| `idempotency_key` | UUID | nullable; event-level notification deduplication |
 | `channel` | varchar(20) | `IN_APP`, `EMAIL`, `SMS`, `PUSH` |
 | `delivery_status` | varchar(20) | `PENDING`, `SENT`, `FAILED`, `SKIPPED` |
 | `read_at` | timestamptz | nullable |
@@ -274,6 +297,8 @@ Create atomically after contact request acceptance. Do not duplicate donor phone
 Indexes:
 - `(recipient_id, read_at, created_at DESC)`
 - `(delivery_status, created_at)`
+
+`CONNECTION_MESSAGE` is the controlled type for generic in-app message notifications. Its resource points to the Connection for the existing authorized chat route; its idempotency key is the persisted Message UUID. A partial unique constraint on recipient, type, channel and non-null idempotency key prevents duplicate notification rows for the same message event. Its fixed title/body contain no message text or contact details.
 
 ### 3.8 `moderation_userreport`
 
@@ -365,7 +390,7 @@ Unique `(organization_id, user_id)`.
 
 ### 3.14 `accounts_verificationchallenge`
 
-Short-lived challenge metadata for verifying an account identifier or confirming a phone password-reset request. The destination is resolved from the related account and is not copied into this table.
+Short-lived challenge metadata for verifying an initial account identifier, an email account's secondary contact phone, or confirming a phone-only account password-reset request. A secondary phone is resolved from the related account and is not copied into this table.
 
 ### 3.15 `api_apiaccesstoken` and `api_apirefreshtoken`
 
@@ -388,7 +413,7 @@ Access token lifetime is 15 minutes; refresh lifetime is 30 days. Refresh reuse 
 |---|---|---|
 | `id` | UUID | PK |
 | `user_id` | UUID | FK User, CASCADE |
-| `purpose` | varchar(20) | `ACCOUNT`, `PASSWORD_RESET` |
+| `purpose` | varchar(20) | `ACCOUNT`, `PASSWORD_RESET`, `PHONE_CONTACT` |
 | `channel` | varchar(10) | `EMAIL`, `PHONE` |
 | `code_digest` | varchar(64) | keyed HMAC digest; never plaintext |
 | `failed_attempts` | smallint | 0 through 5 |
@@ -425,6 +450,7 @@ Indexes: `(user_id, purpose, created_at)`, `(created_at)` and `(expires_at)`. A 
 ## 6. Data lifecycle
 
 - Define retention periods before production.
+- P5-07 conversation/message retention and account-deletion behavior remains undecided. Preserve access to history after request completion, but do not claim indefinite retention or ship to production until a retention schedule, deletion behavior and backup handling are approved. Current `PROTECT` relationships prevent accidental cascade deletion but do not settle the policy.
 - User deactivation hides profile immediately.
 - Deletion requests are evaluated against legal, safety, fraud and audit retention duties.
 - Minimize retained personal data.

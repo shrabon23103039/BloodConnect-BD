@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Conversation · BloodConnect BD{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/requests.css' %}">
+<link rel="stylesheet" href="{% static 'css/connection_chat.css' %}">
+{% endblock %}
+{% block extra_scripts %}<script src="{% static 'js/connection_chat.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="request-workspace-page connection-chat"
+      data-connection-chat
+      data-api-url="{{ api_url }}">
+  {% include "requests/_workspace_tabs.html" %}
+  <section class="connection-chat__panel" aria-labelledby="connection-chat-heading">
+    <header class="connection-chat__header">
+      <div>
+        <p class="request-eyebrow">Accepted connection</p>
+        <h1 id="connection-chat-heading">Conversation</h1>
+        <p class="connection-chat__intro">Private text chat for coordinating this request.</p>
+      </div>
+      <button class="btn btn-outline-brand connection-chat__refresh"
+              type="button" data-chat-refresh>
+        Refresh messages
+      </button>
+    </header>
+
+    <p class="connection-chat__status" role="status" aria-live="polite"
+       aria-atomic="true" data-chat-status>Loading conversation…</p>
+    <p class="connection-chat__error" role="alert" data-chat-error hidden></p>
+    <p class="connection-chat__empty" data-chat-empty hidden>No messages have been sent yet.</p>
+
+    <section class="connection-chat__history" aria-labelledby="connection-chat-history-heading"
+             data-chat-history>
+      <h2 class="visually-hidden" id="connection-chat-history-heading">Messages</h2>
+      <button class="btn btn-outline-brand connection-chat__older"
+              type="button" data-chat-load-older hidden>
+        Load older messages
+      </button>
+      <ol class="connection-chat__messages" aria-label="Conversation messages"
+          data-chat-messages></ol>
+    </section>
+
+    {% if can_send %}
+    <form class="connection-chat__form" method="post" action="{{ api_url }}"
+          data-chat-form novalidate>
+      {% csrf_token %}
+      <label for="connection-chat-message">Your message</label>
+      <textarea id="connection-chat-message" name="body" rows="3"
+                maxlength="2000" required
+                aria-describedby="connection-chat-help"
+                data-chat-input></textarea>
+      <p class="connection-chat__help" id="connection-chat-help">
+        Keep messages to text only. Maximum 2,000 characters.
+      </p>
+      <button class="btn btn-brand connection-chat__send" type="submit" data-chat-send>
+        Send message
+      </button>
+    </form>
+    {% endif %}
+    <p class="connection-chat__readonly" role="status" data-chat-readonly
+       {% if can_send %}hidden{% endif %}>
+      This conversation is read-only. You can still view its history.
+    </p>
+    <noscript>
+      <p class="connection-chat__error">Enable JavaScript to load and send conversation messages.</p>
+    </noscript>
+  </section>
+</div>
+{% endblock %}

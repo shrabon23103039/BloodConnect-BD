@@ -449,7 +449,7 @@ class GoogleSignupVerificationPolicyTests(TestCase):
         self.assertEqual(len(mock_verification_provider.messages), 0)
 
     @override_settings(GOOGLE_OAUTH_CLIENT_ID="synthetic-client-id.apps.googleusercontent.com")
-    def test_existing_linked_google_user_is_authenticated_and_redirected_to_home(self):
+    def test_existing_linked_google_user_with_local_password_is_authenticated(self):
         user = get_user_model().objects.create_user(
             email="existing-google@example.test",
             display_name="Existing Google User",
@@ -458,6 +458,8 @@ class GoogleSignupVerificationPolicyTests(TestCase):
         user.account_status = AccountStatus.ACTIVE
         user.email_verified_at = django_timezone.now()
         user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+        user.set_password("Synthetic-Google-Linked-Local!8472")
+        user.save(update_fields=["password"])
         account = SocialAccount.objects.create(
             user=user,
             provider="google",
@@ -507,4 +509,6 @@ class GoogleSignupVerificationPolicyTests(TestCase):
         self.assertEqual(destination.status_code, 200)
         self.assertTrue(destination.wsgi_request.user.is_authenticated)
         self.assertEqual(destination.wsgi_request.user.pk, user.pk)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("Synthetic-Google-Linked-Local!8472"))
         self.assertEqual(VerificationChallenge.objects.filter(user=user).count(), 0)

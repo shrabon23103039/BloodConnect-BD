@@ -7,11 +7,15 @@ from hashlib import sha256
 from django.conf import settings
 from django.core.cache import cache
 from django.http import HttpResponse, JsonResponse
+from django.utils.html import format_html
 
 
 def limited_by_ip(
     *, scope: str, limit: int, window_seconds: int, methods=None,
-    api_response=False, limit_setting=None,
+    api_response=False, limit_setting=None, window_setting=None,
+    message="Too many attempts. Please wait before trying again.",
+    accessible_response=False,
+    include_retry_after=True,
 ):
     """Rate-limit requests by remote address without storing the address itself."""
 
@@ -25,7 +29,11 @@ def limited_by_ip(
                     if limit_setting
                     else limit
                 )
-                effective_window = window_seconds
+                effective_window = (
+                    getattr(settings, window_setting, window_seconds)
+                    if window_setting
+                    else window_seconds
+                )
                 # This override map exists only in development.py. Requiring
                 # DEBUG as well keeps local testing overrides inert in any
                 # non-debug settings profile, including production.
@@ -64,14 +72,30 @@ def limited_by_ip(
                                 },
                                 status=429,
                             )
-                            response["Retry-After"] = str(effective_window)
+                            if include_retry_after:
+                                response["Retry-After"] = str(effective_window)
                             return response
-                        response = HttpResponse(
-                            "Too many attempts. Please wait before trying again.",
-                            status=429,
-                            content_type="text/plain; charset=utf-8",
-                        )
-                        response["Retry-After"] = str(effective_window)
+                        if accessible_response:
+                            content = format_html(
+                                "<!doctype html><html lang='en'><head><title>"
+                                "Too many requests</title></head><body><main>"
+                                "<h1>Too many requests</h1>"
+                                "<p role=\"alert\">{}</p></main></body></html>",
+                                message,
+                            )
+                            response = HttpResponse(
+                                content,
+                                status=429,
+                                content_type="text/html; charset=utf-8",
+                            )
+                        else:
+                            response = HttpResponse(
+                                message,
+                                status=429,
+                                content_type="text/plain; charset=utf-8",
+                            )
+                        if include_retry_after:
+                            response["Retry-After"] = str(effective_window)
                         return response
             return view_func(*args, **kwargs)
 

@@ -4,63 +4,63 @@ Record important decisions here. New decisions should be appended, not silently 
 
 ## ADR-001 — Modular monolith for MVP
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Use one Django deployment with clearly separated Django apps.  
 **Reason:** Appropriate for one primary developer, faster delivery, simpler operations and sufficient scale path.  
 **Consequences:** Keep module boundaries explicit; extract services only when measured operational needs justify it.
 
 ## ADR-002 — P2P-first product model
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Donor-to-recipient coordination is the core workflow; hospital participation is optional.  
 **Reason:** MVP must function without external institutional partnerships.  
 **Consequences:** Do not make hospital accounts or integrations a dependency for core flows.
 
 ## ADR-003 — Consent-gated donor contact
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Recipient sends contact request; donor explicitly accepts before consented contact channels are disclosed.  
 **Reason:** Reduce scraping, spam and unwanted disclosure.  
 **Consequences:** Implement state machine, audit trail, rate limits and object-level permissions.
 
 ## ADR-004 — Django templates + Bootstrap for web MVP
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Use server-rendered Django templates and Bootstrap; expose DRF APIs for mobile/future clients.  
 **Reason:** One developer can deliver a maintainable web product without separate frontend deployment.  
 **Consequences:** Keep UI components reusable and API contracts independent of templates.
 
 ## ADR-005 — PostgreSQL as system of record
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Use PostgreSQL and Django ORM.  
 **Reason:** Relational constraints, transactions, indexing and mature operational tooling.  
 **Consequences:** No direct client database access.
 
 ## ADR-006 — No PostgreSQL RLS in MVP
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Use server-side Django authorization; evaluate RLS later as defense in depth.  
 **Reason:** RLS with pooling and transaction identity context adds complexity and must be deliberately tested.  
 **Consequences:** Every query and endpoint must enforce owner/role access. RLS can be added after a dedicated design review.
 
 ## ADR-007 — Flutter as future mobile client
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Build responsive web MVP first; use DRF API for future Flutter Android/iOS client.  
 **Reason:** Avoid parallel web/mobile implementation before product workflows are stable.  
 **Consequences:** API contract, auth and pagination must be mobile-ready.
 
 ## ADR-008 — No medical compatibility engine
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Search by exact requested blood-group label and location only; do not implement transfusion compatibility or eligibility rules.  
 **Reason:** These are clinical decisions requiring professional assessment.  
 **Consequences:** Product language must consistently say "potential donor".
 
 ## ADR-009 — External integrations behind adapters
 
-**Status:** Accepted  
+**Status:** Accepted
 **Decision:** Email, SMS, map, hospital, identity and DGHS integrations use adapters.  
 **Reason:** Credentials, authorization and provider availability are uncertain.  
 **Consequences:** Mock adapters in development; production integration disabled until approved.
@@ -109,6 +109,8 @@ Record important decisions here. New decisions should be appended, not silently 
 **Consequences:** Phone-only password recovery depends on verified phone delivery in P2-02. Registration acknowledgement history is recorded in P2-04. Until P5-05 configures a shared Redis cache, development throttling is process-local and is not a multi-worker production control. Production SMTP credentials/provider approval are required before password reset delivery can operate.
 **Related documents:** `docs/01_PRD.md`, `docs/02_AppFlow.md`, `docs/07_Security.md`, `docs/09_Deployment.md`, `docs/11_Data_Governance.md`, `docs/06_Plan.md`.
 
+**Threshold update (2026-11-26):** Keep the same cache-backed per-IP password-reset request throttle, with a configurable one-hour default window, but raise the production/default cap from 5 to 10 requests/hour. Debug development uses 20 requests/hour; this value is not loaded by the production or test profile. The email-reset confirmation-token throttle remains 10/hour, phone-reset send and verification-attempt throttles remain 5/hour and 10/hour, and login remains 10/minute. The reset form does not display a retry countdown or send a `Retry-After` header because the cache throttle does not expose the remaining window duration. The generic completion response for unknown accounts is unchanged.
+
 ## ADR-014 - One-time account verification codes
 
 **Status:** Accepted
@@ -147,11 +149,21 @@ Record important decisions here. New decisions should be appended, not silently 
 **Status:** Accepted
 **Date:** 2026-11-06
 **Context:** P3-01 requires Division/District/Upazila hierarchy with source and version stored per row. The BBS Geo Code page is official but currently lists a 2016 publication; the National Portal pages are maintained government references, but their displayed Upazila totals differ across current pages. DGHS location APIs describe authenticated access and do not grant this project access.
-**Decision:** Store locations in a self-referential hierarchy and load only a frozen JSON snapshot that includes source name, source version/date, source URL and human review metadata. The importer is offline, validates every parent path and the hierarchy, and refuses input without explicit review confirmation. No government endpoint is called. Do not ship/populate an official seed until the dataset's current names/counts and parent assignments have been reconciled and reviewed; synthetic fixtures are test-only.
+**Decision:** Store locations in a self-referential hierarchy and load only a frozen JSON snapshot that includes source name, source version/date, source URL and human review metadata. The importer is offline, validates every parent path and the hierarchy, and refuses input without explicit review confirmation. No government endpoint is called. Do not ship/populate an official seed until the dataset's current names/counts and parent assignments have been reconciled and reviewed. Synthetic fixtures remain test-only, except the isolated inactive local-demo pair explicitly authorized by ADR-038; neither is official administrative data.
 **Reason:** Keep runtime independent of government services and prevent a stale or inconsistent list from being presented as current official data.
 **Alternatives:** Call BBS/DGHS endpoints at runtime (no authorization/credentials); assume the 2016 workbook is current (not evidenced); use an unverified third-party dataset (provenance and hierarchy not assured).
 **Consequences:** The schema and importer can be verified with synthetic fixtures, but a complete real administrative seed remains a data-curation/review prerequisite before discovery can use it. Reconcile with an up-to-date BBS Geo Code publication and current Bangladesh National Portal listings before approving a version.
 **Related documents:** `docs/05_Schema.md`, `docs/06_Plan.md`, `docs/REFERENCES.md`, `docs/09_Deployment.md`.
+
+## ADR-038 — Inactive synthetic locations for local demo seeding
+
+**Status:** Accepted. **Date:** 2026-11-28.
+**Context:** The local development database retains 567 unapproved imported candidate locations, all inactive. The demo workflow needs a valid Division → District reference, but activating or attaching data to those candidate rows would bypass the location provenance review in ADR-017. The existing Location schema supports source metadata, parent validation and inactive rows; donor-profile and blood-request hierarchy validation does not require active references.
+**Decision:** Allow the local-only `seed_demo_workflow --create-demo-locations` option to create exactly two clearly named synthetic rows: a division and child district with `BloodConnect local demo` source metadata and stable demo source IDs. Within the command's single database transaction, these rows may be active only long enough for the existing donor-discovery/contact-request services to validate and create the seeded workflow; the command sets both inactive before commit. No other database transaction can observe the temporary active state. The option remains behind `--confirm-local-demo` and the existing development/test database guards. The command must not update, activate, delete, or reference existing candidate rows when this option is used. In their committed state, the demo locations are inactive, so ordinary active-location selectors and donor discovery exclude them. They are only local demo references, not Bangladesh administrative geography, and must never be copied into staging/production or represented as a real location dataset. Any identity/name/source mismatch must fail without modifying the existing row.
+**Reason:** Provide realistic persisted demo workflows while preserving the unapproved dataset and keeping synthetic entries out of ordinary location selection and discovery.
+**Alternatives:** Activate imported candidate records (rejected because provenance, currentness and reuse review remain unresolved); invent a real-looking Bangladesh location (rejected as misleading); or defer all local seeding (unnecessary because the schema safely supports inactive synthetic references).
+**Consequences:** Local demo profiles and requests can refer to inactive synthetic records and remain usable for seeded connection/chat workflows. The existing discoverability service is used while the seed transaction temporarily marks only these newly created/existing demo rows active; they are inactive before commit, are not selectable for normal location entry, and are not discoverable after the transaction. The normal seed command still requires active approved location pairs unless `--create-demo-locations` is explicitly supplied. P10-10 and production data readiness remain blocked.
+**Related documents:** `docs/05_Schema.md`, `docs/06_Plan.md`, `docs/11_Data_Governance.md`, `apps/connections/management/commands/seed_demo_workflow.py`.
 
 ## ADR-018 - Blood request expiry and lifecycle enforcement
 
@@ -387,3 +399,29 @@ Reuse `static/js/location_picker.js` in a request-specific Places-only mode: use
 **Alternatives:** Leave token revocation to API clients (does not invalidate stolen credentials); add a password-version field and migrations (unneeded with existing revocable token rows); revoke only refresh credentials (leaves access credentials valid until expiry).
 **Consequences:** Password resets revoke all active API token families immediately. No schema or dependency change is required. Session data unrelated to reset remains intact when the session key rotates.
 **Related documents:** `docs/07_Security.md`, `docs/10_API_Contract.md`, `apps/accounts/forms.py`, `apps/accounts/views.py`, `apps/api/token_services.py`.
+
+## ADR-037 — Request-specific text chat
+
+**Status:** Accepted — implementation staged; production release gated on retention policy.
+**Date:** 2026-11-26
+**Context:** The accepted-connection workflow discloses donor contact channels to the requester, but has no request-specific conversation workflow. The MVP supports text-only coordination after acceptance while preserving the existing Django monolith, templates, API, and notification mechanisms.
+**Decision:** Use one conversation per accepted Connection, linked through its ContactRequest to the specific BloodRequest. Only the requester and assigned donor may read or send; sending requires an active Connection and an open, unexpired BloodRequest, while history stays readable after closure/completion. Use server-rendered pages with refresh-based updates and generic existing in-app notifications. Phone disclosure remains separate: only the requester may receive a verified phone and `tel:` action when current consent permits it. Exclude attachments, editing/deletion UI, WebSockets, and real-time infrastructure.
+**Consent source of truth:** The latest append-only `PHONE_SHARE_AFTER_ACCEPT` consent-ledger record plus verified phone status is authoritative. The donor-profile Boolean remains in the database for existing-row compatibility but is unused by phone consent, disclosure, and profile editing. The Privacy settings page remains the sole phone-consent control; no new phone field or consent setting is added.
+**Retention gate:** Message retention and account-deletion behavior have not been decided. Production release is blocked until approved policy covers legal basis, retention, deletion, backups, participant deactivation/deletion and lawful preservation exceptions. No TTL or indefinite retention is implied.
+**Alternatives:** User-pair-wide threads (rejected because conversations must be tied to a specific accepted request); real-time/WebSocket infrastructure and attachments (deferred to avoid expanding MVP architecture); new phone or consent fields (rejected because existing verified phone and consent mechanisms should be reused).
+**Consequences:** Stage 1 adds Conversation/Message persistence, backfills accepted Connections in a generated but unapplied migration, and enforces service-level participant, acceptance, ownership, and sending-lifecycle checks. Web pages, API operations, notifications and chat UI remain later stages. `PROTECT` relationships prevent accidental cascading deletion pending governance review; they do not settle account-deletion policy.
+**Related documents:** `docs/01_PRD.md`, `docs/02_AppFlow.md`, `docs/03_UI_Spec.md`, `docs/04_TRD.md`, `docs/05_Schema.md`, `docs/06_Plan.md`, `docs/07_Security.md`, `docs/08_Testing.md`, `docs/10_API_Contract.md`, `docs/11_Data_Governance.md`.
+
+## ADR-039 — Verified secondary phone for donor contact
+
+**Status:** Accepted
+**Date:** 2026-11-28
+**Context:** Active email accounts have no supported way to add a verified phone for consent-gated donor contact. The account model already has a unique, validated `phone_e164` field, but its database constraint and account validation require exactly one of email or phone. The existing account-verification flow activates only pending accounts and cannot verify a new phone on an active account.
+**Decision:** Permit an email account to store one verified secondary phone in the existing `phone_e164` field. Email remains that account's only sign-in and password-reset identifier; phone-only accounts retain their existing sign-in and recovery behavior. Registration still requires exactly one initial identifier. An authenticated active email account may set or replace an unverified secondary phone and verify it through a new `PHONE_CONTACT` challenge using the existing verification adapter, six-digit one-time code, ten-minute expiry and five-attempt limit. Per-user challenge caps remain in force and the new send/verify endpoints receive separate IP throttles. The existing email verification state is required. A verified phone cannot be replaced by this flow.
+**Consent and disclosure:** Adding or replacing an unverified phone never grants sharing consent. If a prior phone-sharing grant exists, the flow appends a withdrawal before the new number can be verified; the donor must explicitly grant `PHONE_SHARE_AFTER_ACCEPT` again in Privacy settings. Phone disclosure still requires the current verified phone, current ledger grant and donor acceptance. In-app chat remains independent. The legacy profile Boolean remains unused.
+**Privacy:** The donor profile may show only a masked phone and verification state. The full value stays owner-private, never appears in public search, APIs, inbox previews or notifications, and is disclosed to the requester only through the existing accepted-connection authorization path. The secondary phone is not a login or password-reset identifier for an email account.
+**Migration:** Generate a migration replacing the exactly-one database check with an at-least-one check. Existing accounts already satisfy the new constraint. Do not apply the migration to any persistent database as part of this task.
+**Reason:** Reuse the existing unique account phone field and verified-phone disclosure policy without storing a duplicate number or adding a second consent authority. Keep login and recovery behavior unchanged for existing users.
+**Alternatives:** Link active users to pending-account verification (does not add or verify a number); create a duplicate donor-profile phone field (duplicates identity data and bypasses account verification); allow a secondary phone to become an alternate login/recovery identifier (unrequested auth behavior); replace a verified number without a dedicated re-verification/recovery workflow (risks loss of access and consent transfer).
+**Consequences:** `accounts_user` permits both verified email and phone values while requiring at least one identifier. Email remains primary when both are present. The add-phone flow writes only the existing `phone_e164` field, gates use on verification, revokes any prior phone-sharing grant, and requires explicit re-consent before contact disclosure. Changing a verified phone remains unsupported and requires a separately reviewed workflow.
+**Related documents:** `docs/01_PRD.md`, `docs/02_AppFlow.md`, `docs/03_UI_Spec.md`, `docs/05_Schema.md`, `docs/06_Plan.md`, `docs/07_Security.md`, `docs/08_Testing.md`, `docs/11_Data_Governance.md`, `apps/accounts/`, `apps/donors/`, `apps/connections/`.

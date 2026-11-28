@@ -3,19 +3,37 @@
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Count, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from apps.accounts.models import AccountStatus
 from apps.accounts.throttling import limited_by_ip
 from apps.connections.forms import ContactRequestForm
-from apps.connections.models import Connection, ContactRequest, ContactRequestStatus
+from apps.connections.models import (
+    Connection,
+    ConnectionStatus,
+    ContactRequest,
+    ContactRequestStatus,
+    Message,
+)
 from apps.connections.services import (
     create_contact_request,
+    get_conversation_for_participant,
+    get_conversations_for_participant,
     get_disclosed_contact_channels,
     transition_contact_request,
 )
+from apps.notifications.models import (
+    Notification,
+    NotificationChannel,
+    NotificationType,
+)
+from apps.requests.models import BloodRequestStatus
 
 
 def _require_active_account(user):
@@ -163,4 +181,84 @@ def accepted_connection_detail(request, connection_id):
         request,
         "connections/connection_detail.html",
         {"connection": connection, "channels": channels},
+    )
+
+
+@login_required
+def connection_conversation(request, connection_id):
+    _require_active_account(request.user)
+    try:
+        conversation = get_conversation_for_participant(
+            user=request.user,
+            connection_id=connection_id,
+        )
+    except (PermissionDenied, ValidationError) as error:
+        raise Http404 from error
+
+    connection = conversation.connection
+    blood_request = connection.contact_request.blood_request
+    can_send = (
+        connection.status == ConnectionStatus.ACTIVE
+        and blood_request.status == BloodRequestStatus.OPEN
+        and blood_request.expires_at > timezone.now()
+    )
+    return render(
+        request,
+        "connections/conversation.html",
+        {
+            "api_url": reverse("api_v1:connection_messages", args=[connection.pk]),
+            "can_send": can_send,
+            "connection": connection,
+        },
+    )
+
+
+@login_required
+def connection_inbox(request):
+    _require_active_account(request.user)
+    latest_messages = Message.objects.filter(
+        conversation_id=OuterRef("pk")
+    ).order_by("-created_at", "-pk")
+    conversations = list(
+        get_conversations_for_participant(user=request.user)
+        .select_related(
+            "connection__contact_request__recipient",
+            "connection__contact_request__donor_profile__user",
+            "connection__contact_request__blood_request",
+        )
+        .annotate(
+            latest_message_at=Subquery(latest_messages.values("created_at")[:1]),
+            latest_message_body=Subquery(latest_messages.values("body")[:1]),
+        )
+        .annotate(latest_activity_at=Coalesce("latest_message_at", "created_at"))
+        .order_by("-latest_activity_at", "-created_at", "-pk")
+    )
+
+    unread_counts = {}
+    if conversations:
+        counts = (
+            Notification.objects.filter(
+                recipient=request.user,
+                notification_type=NotificationType.CONNECTION_MESSAGE,
+                channel=NotificationChannel.IN_APP,
+                resource_type="connection",
+                resource_id__in=[
+                    conversation.connection_id for conversation in conversations
+                ],
+                read_at__isnull=True,
+            )
+            .values("resource_id")
+            .annotate(unread_count=Count("pk"))
+            .values_list("resource_id", "unread_count")
+        )
+        unread_counts = dict(counts)
+    for conversation in conversations:
+        conversation.unread_notification_count = unread_counts.get(
+            conversation.connection_id, 0
+        )
+
+    return render(
+        request,
+        "connections/inbox.html",
+        {"conversations": conversations},
     )

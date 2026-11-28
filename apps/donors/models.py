@@ -264,6 +264,7 @@ class DonorProfile(models.Model):
         choices=PreferredContactMethod.choices,
         default=PreferredContactMethod.IN_APP,
     )
+    # Legacy preference retained for existing rows; phone consent is ledger-authoritative.
     share_phone_after_accept = models.BooleanField(default=False)
     share_email_after_accept = models.BooleanField(default=False)
     last_donation_date = models.DateField(null=True, blank=True)

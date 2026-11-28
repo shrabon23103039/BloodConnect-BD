@@ -209,8 +209,13 @@
   position: relative;
 }
 
-.registration-password__control .form-control {
-  padding-right: 4.75rem;
+.registration-password.registration-field {
+  display: block;
+}
+
+.registration-password__control .form-control,
+.public-auth-field .registration-password__control .form-control {
+  padding: 6px 4.75rem 6px 12px;
 }
 
 .registration-password__toggle {

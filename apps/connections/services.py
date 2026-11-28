@@ -1,34 +1,67 @@
 """Atomic contact request creation and state transitions."""
 
 from datetime import timedelta
+from uuid import UUID
 
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q, QuerySet
 from django.utils import timezone
 
 from apps.accounts.models import AccountStatus
 from apps.connections.models import (
     Connection,
     ConnectionStatus,
+    Conversation,
     ContactRequest,
     ContactRequestStatus,
+    Message,
 )
 from apps.donors.models import DonorProfile
 from apps.requests.models import BloodRequest, BloodRequestStatus
 from apps.donors.services import has_current_contact_consent
 from apps.audit.services import record_audit_event
 from apps.notifications.models import NotificationType
-from apps.notifications.services import notify_contact_event
+from apps.notifications.services import (
+    notify_contact_event,
+    notify_new_connection_message,
+)
 from apps.moderation.services import is_blocked_between
 from apps.donors.services import has_current_contact_consent
 
 CONTACT_REQUEST_TTL = timedelta(hours=48)
 
 
-def _active_user(user):
+def _active_user(user: AbstractBaseUser) -> AbstractBaseUser:
+    _require_active_user(user)
+    return user.__class__.objects.select_for_update().get(pk=user.pk)
+
+
+def _require_active_user(user: AbstractBaseUser) -> None:
     if not user.is_authenticated or user.account_status != AccountStatus.ACTIVE:
         raise PermissionDenied("An active account is required.")
-    return user.__class__.objects.select_for_update().get(pk=user.pk)
+
+
+def get_conversations_for_participant(
+    *, user: AbstractBaseUser
+) -> QuerySet[Conversation]:
+    """Return only accepted conversations owned by an active participant."""
+    _require_active_user(user)
+    participant_scope = Q(
+        connection__contact_request__recipient_id=user.pk
+    ) | Q(connection__contact_request__donor_profile__user_id=user.pk)
+    return Conversation.objects.filter(
+        participant_scope,
+        connection__contact_request__status=ContactRequestStatus.ACCEPTED,
+        connection__contact_request__blood_request__requester_id=F(
+            "connection__contact_request__recipient_id"
+        ),
+    ).exclude(
+        connection__contact_request__donor_profile__user_id=F(
+            "connection__contact_request__recipient_id"
+        )
+    )
 
 
 @transaction.atomic
@@ -37,8 +70,10 @@ def create_contact_request(*, recipient, donor_profile_id, blood_request_id, mes
     now = now or timezone.now()
     recipient = _active_user(recipient)
     try:
-        donor = DonorProfile.objects.discoverable().select_for_update().get(
-            pk=donor_profile_id
+        donor = (
+            DonorProfile.objects.discoverable()
+            .select_for_update(of=("self",))
+            .get(pk=donor_profile_id)
         )
     except DonorProfile.DoesNotExist as error:
         raise ValidationError("This donor is not currently accepting contact requests.") from error
@@ -149,7 +184,8 @@ def transition_contact_request(*, user, contact_request_id, target_status, now=N
         },
     )
     if request.status == ContactRequestStatus.ACCEPTED:
-        Connection.objects.get_or_create(contact_request=request)
+        connection, _ = Connection.objects.get_or_create(contact_request=request)
+        Conversation.objects.get_or_create(connection=connection)
         notify_contact_event(
             recipient=request.recipient,
             notification_type=NotificationType.CONTACT_REQUEST_ACCEPTED,
@@ -218,6 +254,94 @@ def get_disclosed_contact_channels(*, recipient, connection_id):
             metadata={"to_status": "DISCLOSED", "reason_code": "ACCEPTED_AND_CONSENTED"},
         )
     return channels
+
+
+def _authorized_conversation_connection(
+    *,
+    user: AbstractBaseUser,
+    connection_id: UUID | str,
+) -> tuple[AbstractBaseUser, Connection]:
+    actor = _active_user(user)
+    try:
+        connection = Connection.objects.select_for_update().select_related(
+            "contact_request",
+            "contact_request__donor_profile",
+            "contact_request__blood_request",
+        ).get(pk=connection_id)
+    except Connection.DoesNotExist as error:
+        raise PermissionDenied("You may only access your own accepted conversations.") from error
+
+    contact_request = connection.contact_request
+    if not (
+        contact_request.recipient_id == actor.pk
+        or contact_request.donor_profile.user_id == actor.pk
+    ):
+        raise PermissionDenied("You may only access your own accepted conversations.")
+    if (
+        contact_request.status != ContactRequestStatus.ACCEPTED
+        or contact_request.blood_request.requester_id != contact_request.recipient_id
+        or contact_request.donor_profile.user_id == contact_request.recipient_id
+    ):
+        raise PermissionDenied("This accepted conversation is unavailable.")
+    return actor, connection
+
+
+@transaction.atomic
+def get_conversation_for_participant(
+    *,
+    user: AbstractBaseUser,
+    connection_id: UUID | str,
+) -> Conversation:
+    """Return accepted conversation history to either authorized participant."""
+    _, connection = _authorized_conversation_connection(
+        user=user,
+        connection_id=connection_id,
+    )
+    try:
+        return Conversation.objects.get(connection=connection)
+    except Conversation.DoesNotExist as error:
+        raise ValidationError("This conversation is unavailable.") from error
+
+
+@transaction.atomic
+def send_conversation_message(
+    *,
+    user: AbstractBaseUser,
+    connection_id: UUID | str,
+    body: str,
+) -> Message:
+    """Create a bounded text message while the accepted request remains active."""
+    actor, connection = _authorized_conversation_connection(
+        user=user,
+        connection_id=connection_id,
+    )
+    contact_request = connection.contact_request
+    blood_request = contact_request.blood_request
+    if (
+        connection.status != ConnectionStatus.ACTIVE
+        or blood_request.status != BloodRequestStatus.OPEN
+        or blood_request.expires_at <= timezone.now()
+    ):
+        raise ValidationError("Messaging is closed for this request.")
+    if not isinstance(body, str):
+        raise ValidationError({"body": "Enter a message."})
+    body = body.strip()
+    if not body:
+        raise ValidationError({"body": "Enter a message."})
+    if len(body) > 2000:
+        raise ValidationError({"body": "Messages must be 2000 characters or fewer."})
+
+    try:
+        conversation = Conversation.objects.select_for_update().get(connection=connection)
+    except Conversation.DoesNotExist as error:
+        raise ValidationError("This conversation is unavailable.") from error
+    message = Message.objects.create(
+        conversation=conversation,
+        author=actor,
+        body=body,
+    )
+    notify_new_connection_message(message=message)
+    return message
 
 
 @transaction.atomic

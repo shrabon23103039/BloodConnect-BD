@@ -75,9 +75,11 @@ body:has(.signup-journey-page) {
 .signup-journey-page .google-auth-button:focus-visible { outline: 3px solid #175cd3; outline-offset: 3px; }
 .signup-journey-page .google-auth-divider { color: var(--signup-muted); font-size: .84rem; }
 .signup-journey-page .registration-field > label,
+.password-reset-form .registration-field > label,
 .signup-journey-page .registration-identifiers legend { font-size: .94rem; }
 .signup-journey-page .registration-field .form-control,
 .signup-journey-page .registration-password__control .form-control { min-height: 49px; font-size: 1rem; }
+.password-reset-form.registration-form { grid-template-columns: minmax(0, 1fr); }
 .signup-journey-page .registration-acknowledgements { gap: .7rem; padding-top: 1rem; }
 .signup-journey-page .registration-check { min-height: 42px; align-items: center; font-size: .95rem; }
 .signup-journey-page .registration-check input { width: 20px; height: 20px; }
@@ -89,7 +91,9 @@ body:has(.signup-journey-page) {
 .signup-journey-page .form-control:focus { border-color: #bd5961; box-shadow: 0 0 0 .22rem rgb(174 16 27 / 13%); }
 .signup-journey-page input:focus-visible,
 .signup-journey-page button:focus-visible,
-.signup-journey-page a:focus-visible { outline: 3px solid #175cd3; outline-offset: 3px; }
+.signup-journey-page a:focus-visible,
+.password-reset-form input:focus-visible,
+.password-reset-form button:focus-visible { outline: 3px solid #175cd3; outline-offset: 3px; }
 
 .signup-social-card { grid-template-columns: minmax(300px, .82fr) minmax(0, 1.18fr) !important; }
 .signup-social-content { display: flex; flex-direction: column; justify-content: center; }

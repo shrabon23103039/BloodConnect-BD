@@ -131,3 +131,51 @@ class Connection(models.Model):
                 name="connection_status_valid",
             ),
         ]
+
+
+class Conversation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    connection = models.OneToOneField(
+        Connection,
+        on_delete=models.PROTECT,
+        related_name="conversation",
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "connections_chatconversation"
+
+
+class Message(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.PROTECT,
+        related_name="messages",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="connection_messages",
+    )
+    body = models.CharField(max_length=2000)
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        db_table = "connections_chatmessage"
+        indexes = [
+            models.Index(
+                fields=["conversation", "created_at"],
+                name="chat_message_thread_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(body=""),
+                name="chat_message_body_nonempty",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Message {self.pk}"

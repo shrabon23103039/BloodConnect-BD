@@ -154,6 +154,24 @@ No real schedule, encryption service, key, secret, alert or remote storage was c
 - Roll back application code without destructive data rollback where possible.
 - Validate health and core user journeys after rollback.
 
+### P5-07 chat migration rollback
+
+`connections.0003_conversation_message` is intentionally irreversible. A Django rollback targeting `connections.0002_connection` raises `IrreversibleError` before the migration drops the Conversation or Message tables, leaving the schema and data intact. For an application rollback, deploy the prior code while leaving this migration applied and both tables intact; do not delete the migration record or manually drop either table. Manually dropping `connections_chatmessage` deletes message rows; dropping `connections_chatconversation` removes thread records and may be blocked by the Message foreign key unless forcibly cascaded. Any future schema retirement or data purge requires a separately reviewed, approved forward migration and a preservation plan consistent with the still-unresolved retention and account-deletion policy.
+
+### P5-07 controlled rollout order — future use only
+
+P5-07 is not production-ready while chat retention, account deletion and backup handling remain unapproved. Do not deploy the chat feature or apply its migrations to production until the project owner and privacy/legal reviewer approve those policies and the operational recovery plan.
+
+For a future authorized rollout:
+
+1. Review the release image, both generated migrations (`connections.0003_conversation_message` and `notifications.0004_remove_notification_notify_type_valid_and_more`), dependency plan, current schema and migration output. The migrations are generated but have not been applied to any persistent database in this work.
+2. Take an encrypted, access-controlled database backup before the change. Verify archive integrity and restore it into a separate isolated database; record the source database identity, migration state, backup time, restore result and recovery objectives. Never test restoration over the live database. Ensure the backup's retention and deletion handling covers chat content before the first production message is stored.
+3. Use one controlled migration runner, not every web/worker process. Apply both migrations before deploying code that reads or writes their new schema/type. Check the migration plan first, then apply the release's required migrations and verify both are recorded. Review the accepted-Connection backfill counts and confirm pending/declined/cancelled/expired requests were excluded; do not create test conversations or messages containing real personal data.
+4. Deploy the application and worker code only after both migrations succeed. Run Django checks and authorized smoke tests, verify participant-only access, generic notifications, read-only closed history, and inspect logs for message/contact-data leakage.
+5. If application rollback is needed, roll back the application image only and leave both migrations, tables, and data in place. The chat migration is refused by Django on reversal; manually removing tables or migration records is not a rollback. Do not reverse the notification migration after `CONNECTION_MESSAGE` notifications have been stored, because restoring its previous type constraint can conflict with those rows. Stop chat writes, preserve the database and backup, and use a separately reviewed forward migration only after data-preservation and retention decisions.
+
+The local synthetic PostgreSQL restore rehearsal above does not establish production backup encryption, retention, restore readiness, or RPO/RTO. Those controls must be configured and verified for the selected production provider before rollout.
+
 ## 9. Proposed Render staging deployment
 
 `render.yaml` is a proposed Render Blueprint. It describes a Docker web service, managed PostgreSQL 17, private Render Key Value, a Celery worker and a separate Celery beat scheduler. The web service and both workers use the existing hash-pinned Docker image. `autoDeployTrigger: off` disables automatic deploys on later Git changes; it does not prevent initial resources/deploys when a Blueprint is created or synced, or a manual deploy. Do not create/sync the Blueprint or initiate a deployment until the project owner explicitly authorizes the resulting resources and charges.

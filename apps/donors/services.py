@@ -30,27 +30,21 @@ def _lock_active_owner(user):
 
 
 def has_current_contact_consent(*, profile, channel):
-    """Check stored preference and current ledger state; this alone is not disclosure authorization."""
-    fields = {
-        "phone": (
-            profile.share_phone_after_accept,
-            ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-            profile.user.phone_e164,
-            profile.user.phone_verified_at,
-        ),
-        "email": (
-            profile.share_email_after_accept,
-            ConsentType.EMAIL_SHARE_AFTER_ACCEPT,
-            profile.user.email,
-            profile.user.email_verified_at,
-        ),
-    }
-    if channel not in fields:
+    """Check current ledger consent and verified contact data, not disclosure authorization."""
+    if channel == "phone":
+        consent_type = ConsentType.PHONE_SHARE_AFTER_ACCEPT
+        identifier = profile.user.phone_e164
+        verified_at = profile.user.phone_verified_at
+    elif channel == "email":
+        if not profile.share_email_after_accept:
+            return False
+        consent_type = ConsentType.EMAIL_SHARE_AFTER_ACCEPT
+        identifier = profile.user.email
+        verified_at = profile.user.email_verified_at
+    else:
         return False
-    enabled, consent_type, identifier, verified_at = fields[channel]
     return bool(
-        enabled
-        and identifier
+        identifier
         and verified_at
         and current_consent_state(profile.user).get(consent_type, False)
     )
@@ -129,12 +123,6 @@ def save_donor_profile(*, user, profile, values, consent_fields):
 
     for field, consent_type, identifier, verified_at in (
         (
-            "share_phone_after_accept",
-            ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-            locked_user.phone_e164,
-            locked_user.phone_verified_at,
-        ),
-        (
             "share_email_after_accept",
             ConsentType.EMAIL_SHARE_AFTER_ACCEPT,
             locked_user.email,
@@ -148,9 +136,17 @@ def save_donor_profile(*, user, profile, values, consent_fields):
             raise ValidationError({field: "Only a verified contact method can be shared."})
         setattr(profile, field, granted)
 
+    if "phone_share_after_accept" in consent_fields:
+        if bool(values.get("phone_share_after_accept")) and (
+            not locked_user.phone_e164 or not locked_user.phone_verified_at
+        ):
+            raise ValidationError(
+                {"phone_share_after_accept": "Only a verified contact method can be shared."}
+            )
+
     profile.save()
     for field, consent_type in (
-        ("share_phone_after_accept", ConsentType.PHONE_SHARE_AFTER_ACCEPT),
+        ("phone_share_after_accept", ConsentType.PHONE_SHARE_AFTER_ACCEPT),
         ("share_email_after_accept", ConsentType.EMAIL_SHARE_AFTER_ACCEPT),
         ("visibility_enabled", ConsentType.DONOR_DISCOVERY),
         ("store_donation_area", ConsentType.DONOR_AREA_STORAGE),

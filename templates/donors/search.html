@@ -211,7 +211,7 @@
                       <h3>{{ profile.public_alias|default:"Blood donor" }}</h3>
                       <p class="donor-search__result-area">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
-                        <span>{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}, {{ profile.district.name_en }}{% endif %}</span>
+                        <span>{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}{% if profile.ward or profile.city_corporation or profile.upazila %}, {% endif %}{{ profile.district.name_en }}{% endif %}</span>
                       </p>
                       <span class="donor-search__availability"><span aria-hidden="true"></span>{{ profile.get_availability_status_display }}</span>
                     </div>

@@ -22,6 +22,7 @@ urlpatterns = [
     path("contact-requests/<uuid:contact_request_id>/<str:action>/", resource_views.ContactRequestTransitionApiView.as_view(), name="contact_request_action"),
     path("connections/", resource_views.ConnectionListApiView.as_view(), name="connection_list"),
     path("connections/<uuid:connection_id>/", resource_views.ConnectionDetailApiView.as_view(), name="connection_detail"),
+    path("connections/<uuid:connection_id>/messages/", resource_views.ConnectionMessagesApiView.as_view(), name="connection_messages"),
     path("connections/<uuid:connection_id>/<str:action>/", resource_views.ConnectionTransitionApiView.as_view(), name="connection_action"),
     path("schema/", SpectacularAPIView.as_view(), name="schema"),
 ]

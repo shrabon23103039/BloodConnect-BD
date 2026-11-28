@@ -34,20 +34,6 @@
   const firstMode = modeRadios.find((radio) => radio.checked);
   setIdentifierMode(firstMode?.value || "email");
 
-  form.querySelectorAll("[data-password-toggle]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const input = document.getElementById(button.dataset.passwordToggle);
-      if (!input) return;
-      const show = input.type === "password";
-      input.type = show ? "text" : "password";
-      button.setAttribute("aria-pressed", String(show));
-      button.setAttribute("aria-label", show
-        ? `Hide ${input.name === "password2" ? "confirm password" : "password"}`
-        : `Show ${input.name === "password2" ? "confirm password" : "password"}`);
-      button.querySelector("span").textContent = show ? "Hide" : "Show";
-    });
-  });
-
   const setStrength = () => {
     if (!passwordInput || !strength) return;
     const value = passwordInput.value;

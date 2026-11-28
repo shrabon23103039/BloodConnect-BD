@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Add phone number · BloodConnect BD{% endblock %}
+{% block content %}
+<main class="app-utility-page app-account-page">
+  <header class="app-page-header">
+    <div>
+      <p class="app-page-eyebrow">Account access</p>
+      <h1>Add and verify phone number</h1>
+      <p>Use a phone number you control. Verification does not enable sharing consent.</p>
+    </div>
+  </header>
+  <section class="app-section-card app-settings-card">
+    {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+    {% if already_verified %}
+      <p>Your phone number {{ phone_display }} is verified.</p>
+      <p>To allow phone contact after accepting a request, enable phone-sharing consent in Privacy settings.</p>
+      <p><a href="{% url 'governance:privacy_settings' %}">Manage phone-sharing consent</a></p>
+    {% else %}
+      <p>Your phone is private and is never shown in public donor search. A verified phone is shared only after you accept a contact request and enable phone-sharing consent. Your email remains your sign-in and password-reset identifier.</p>
+      <form method="post" class="app-settings-form">
+        {% csrf_token %}
+        {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+        <div class="mb-3">
+          {{ form.phone_e164.label_tag }}
+          {{ form.phone_e164 }}
+          {% if form.phone_e164.help_text %}<div class="form-text">{{ form.phone_e164.help_text }}</div>{% endif %}
+          {% for error in form.phone_e164.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="app-action-bar"><button class="btn btn-brand" type="submit">Send verification code</button></div>
+      </form>
+    {% endif %}
+    <p class="app-utility-link"><a href="{% url 'donors:profile' %}">Return to donor profile</a></p>
+  </section>
+</main>
+{% endblock %}

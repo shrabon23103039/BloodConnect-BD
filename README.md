@@ -24,7 +24,7 @@ People seeking blood often depend on scattered contacts and informal networks. B
 
 ## Features
 
-- Account registration, email/phone login, optional Google sign-in, logout, identifier verification seam, and password recovery.
+- Account registration, email or phone-only login, optional Google sign-in, logout, identifier verification, and password recovery. Active email accounts may add a verified secondary phone for consent-gated donor contact; it does not change sign-in or password-reset behavior.
 - Donor profiles with self-reported availability, visibility, and discovery consent.
 - Potential donor discovery by exact blood-group label and currently supported administrative area.
 - Donors can select a general donation area in their private profile using Google Maps Places/geocoding or a map pin, then confirm and separately consent to private storage. This selector does not request browser GPS or enable donor matching; profiles without supported administrative locations remain outside current search.
@@ -112,7 +112,39 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-Local development keeps the in-memory verification mock unless complete SMTP configuration is supplied; complete SMTP settings select Django SMTP delivery for email verification. Set `EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend` to force the mock. `DEFAULT_FROM_EMAIL` must be a sender authorized by the SMTP provider. There is no SMS provider: phone verification remains mock-only locally and unavailable in production.
+Local development keeps the in-memory verification mock unless complete SMTP configuration is supplied; complete SMTP settings select Django SMTP delivery for email verification. Set `EMAIL_BACKEND=django.core.mail.backends.locmem.EmailBackend` to force the mock. `DEFAULT_FROM_EMAIL` must be a sender authorized by the SMTP provider. There is no SMS provider: initial and secondary phone verification remain mock-only locally and unavailable in production until an authorized provider is configured.
+
+### Seed a local donor/chat demo
+
+The repeatable demo command is available only under `config.settings.development`
+with `DEBUG=True`, the local PostgreSQL database `bcbd_dev`, and the explicit
+`--confirm-local-demo` flag. If the database has no active approved
+division/district pairs, `--create-demo-locations` creates one clearly labeled
+synthetic division/district pair with `is_active=False`, and uses only those
+rows for demo profiles and requests. The inactive rows do not appear in normal
+location selectors or donor discovery. Existing imported candidates are never
+activated, modified, deleted, or used by this option. This local-only exception
+is documented in ADR-038; synthetic locations are not official administrative
+data and must not be copied to staging/production.
+
+```powershell
+docker compose exec -T web python manage.py seed_demo_workflow --confirm-local-demo --create-demo-locations
+```
+
+The command uses only synthetic names, `example.com` email addresses, and
+reserved fictional `+1 202-555-010x` phone numbers. Verification uses the existing
+one-time account-verification service with an in-memory mock provider; message
+and contact notifications are in-app only. No email or SMS is sent. Unless you
+supply `--demo-password` (or `BLOODCONNECT_LOCAL_DEMO_PASSWORD`), the command
+generates a fresh random password when creating the demo accounts and prints it
+only to the local development terminal output. Login identifiers printed by the
+command use the `demo_` email prefix or the listed fictional phone number. Do
+not reuse any generated demo password outside a local demo. The seed does not
+delete or overwrite non-demo data, and it refuses conflicting existing demo
+records. A running seed creates 36 core workflow records (8 users, 5 donor
+profiles, 4 blood requests, 9 contact requests, 5 connections and 5
+conversations), plus messages and generic in-app notifications. Blood-group
+labels are discovery labels, not medical eligibility or compatibility decisions.
 
 ## Testing and checks
 

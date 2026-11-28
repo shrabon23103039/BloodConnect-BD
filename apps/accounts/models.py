@@ -25,6 +25,7 @@ class AccountStatus(models.TextChoices):
 class VerificationPurpose(models.TextChoices):
     ACCOUNT = "ACCOUNT", "Account verification"
     PASSWORD_RESET = "PASSWORD_RESET", "Password reset"
+    PHONE_CONTACT = "PHONE_CONTACT", "Secondary phone verification"
 
 
 class VerificationChannel(models.TextChoices):
@@ -82,11 +83,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=(
-                    models.Q(email__isnull=False, phone_e164__isnull=True)
-                    | models.Q(email__isnull=True, phone_e164__isnull=False)
-                ),
-                name="accounts_user_exactly_one_identifier",
+                condition=models.Q(email__isnull=False) | models.Q(phone_e164__isnull=False),
+                name="accounts_user_at_least_one_identifier",
             ),
             models.UniqueConstraint(
                 Lower("email"),
@@ -103,8 +101,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         self.display_name = self.display_name.strip()
         if self.phone_e164:
             validate_phone_e164(self.phone_e164)
-        if bool(self.email) == bool(self.phone_e164):
-            raise ValidationError("Provide exactly one login identifier: email or phone_e164.")
+        if not self.email and not self.phone_e164:
+            raise ValidationError("Provide at least one login identifier: email or phone_e164.")
 
     def save(self, *args, **kwargs):
         self.email = UserManager.normalize_email_identifier(self.email)

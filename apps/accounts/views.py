@@ -8,10 +8,12 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
+from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from allauth.socialaccount.providers.google.views import oauth2_callback, oauth2_login
@@ -24,14 +26,19 @@ from apps.accounts.forms import (
     PhoneResetIdentifierForm,
     PhoneResetSetPasswordForm,
     RegistrationForm,
+    SecondaryPhoneCodeForm,
+    SecondaryPhoneForm,
     VerificationCodeForm,
     VerificationIdentifierForm,
 )
 from apps.accounts.models import (
     AccountStatus,
+    VerificationChallenge,
     VerificationChannel,
     VerificationPurpose,
 )
+from apps.accounts.phone_contacts import PhoneContactUnavailable, prepare_secondary_phone
+from apps.accounts.privacy import mask_phone_number
 from apps.accounts.throttling import limited_by_ip
 from apps.accounts.verification import (
     VerificationRateLimited,
@@ -208,6 +215,208 @@ def verify_account(request):
     )
 
 
+def _wants_json(request) -> bool:
+    accept = request.headers.get("Accept", "")
+    return (
+        "application/json" in accept
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    )
+
+
+def _json_form_errors(form) -> list[str]:
+    errors = []
+    for field_errors in form.errors.values():
+        errors.extend(str(err) for err in field_errors)
+    return errors
+
+
+@login_required
+@limited_by_ip(
+    scope="phone-contact-send",
+    limit=5,
+    window_seconds=3600,
+    methods={"POST"},
+    message="Too many phone verification requests. Please wait before trying again.",
+    accessible_response=True,
+    include_retry_after=False,
+)
+@require_http_methods(["GET", "POST"])
+def add_secondary_phone(request):
+    """Set an unverified secondary phone on an active email account."""
+    if (
+        request.user.account_status != AccountStatus.ACTIVE
+        or not request.user.email
+        or not request.user.email_verified_at
+    ):
+        raise PermissionDenied("An active verified email account is required.")
+
+    wants_json = _wants_json(request)
+    if request.user.phone_verified_at:
+        if wants_json:
+            return JsonResponse(
+                {
+                    "ok": True,
+                    "already_verified": True,
+                    "phone_display": mask_phone_number(request.user.phone_e164),
+                }
+            )
+        return render(
+            request,
+            "accounts/secondary_phone_add.html",
+            {
+                "already_verified": True,
+                "phone_display": mask_phone_number(request.user.phone_e164),
+            },
+        )
+
+    form = SecondaryPhoneForm(
+        request.POST or None,
+        initial={"phone_e164": request.user.phone_e164},
+    )
+    if request.method == "POST":
+        if form.is_valid():
+            try:
+                user = prepare_secondary_phone(
+                    user=request.user,
+                    phone_e164=form.cleaned_data["phone_e164"],
+                )
+                issue_challenge(user, VerificationPurpose.PHONE_CONTACT)
+            except PhoneContactUnavailable:
+                form.add_error(
+                    "phone_e164",
+                    "This number could not be used. Check the number and try again.",
+                )
+            except VerificationRateLimited:
+                form.add_error(None, "Please wait before requesting another verification code.")
+                if wants_json:
+                    return JsonResponse(
+                        {"ok": False, "errors": _json_form_errors(form)},
+                        status=429,
+                    )
+            except VerificationDeliveryError as error:
+                logging.getLogger("bloodconnect.verification").warning(
+                    "Secondary phone verification delivery failed",
+                    extra={
+                        "event": "secondary_phone_verification_delivery_failed",
+                        "request_id": getattr(request, "request_id", ""),
+                        "error_type": type(error.__cause__).__name__
+                        if error.__cause__
+                        else type(error).__name__,
+                    },
+                )
+                form.add_error(None, "We could not send a verification code. Please try again later.")
+            except VerificationUnavailable:
+                form.add_error(None, "We could not start phone verification. Please try again later.")
+            else:
+                if wants_json:
+                    return JsonResponse(
+                        {
+                            "ok": True,
+                            "phone_display": mask_phone_number(user.phone_e164),
+                            "message": "A verification code was sent to the phone number you entered.",
+                        }
+                    )
+                messages.success(
+                    request,
+                    "A verification code was sent to the phone number you entered.",
+                )
+                return redirect("accounts:phone_verify")
+        if wants_json:
+            return JsonResponse({"ok": False, "errors": _json_form_errors(form)}, status=400)
+
+    return render(request, "accounts/secondary_phone_add.html", {"form": form})
+
+
+@login_required
+@limited_by_ip(
+    scope="phone-contact-verify",
+    limit=10,
+    window_seconds=3600,
+    methods={"POST"},
+    message="Too many phone verification attempts. Please wait before trying again.",
+    accessible_response=True,
+    include_retry_after=False,
+)
+@require_http_methods(["GET", "POST"])
+def verify_secondary_phone(request):
+    """Verify the active account's unverified secondary phone."""
+    user = request.user
+    if (
+        user.account_status != AccountStatus.ACTIVE
+        or not user.email
+        or not user.email_verified_at
+    ):
+        raise PermissionDenied("An active verified email account is required.")
+    wants_json = _wants_json(request)
+    if not user.phone_e164 or user.phone_verified_at:
+        if wants_json:
+            if user.phone_verified_at:
+                return JsonResponse(
+                    {
+                        "ok": True,
+                        "already_verified": True,
+                        "phone_display": mask_phone_number(user.phone_e164),
+                    }
+                )
+            return JsonResponse(
+                {"ok": False, "errors": ["Request a verification code first."]},
+                status=400,
+            )
+        return redirect("accounts:phone_add")
+
+    challenge_exists = VerificationChallenge.objects.filter(
+        user=user,
+        purpose=VerificationPurpose.PHONE_CONTACT,
+        channel=VerificationChannel.PHONE,
+        consumed_at__isnull=True,
+        expires_at__gt=timezone.now(),
+        failed_attempts__lt=5,
+    ).exists()
+    if not challenge_exists:
+        if wants_json:
+            return JsonResponse(
+                {"ok": False, "errors": ["Request a new verification code to continue."]},
+                status=400,
+            )
+        messages.info(request, "Request a new verification code to continue.")
+        return redirect("accounts:phone_add")
+
+    form = SecondaryPhoneCodeForm(request.POST or None)
+    if request.method == "POST":
+        if form.is_valid():
+            if consume_challenge(
+                user,
+                VerificationPurpose.PHONE_CONTACT,
+                form.cleaned_data["code"],
+            ):
+                if wants_json:
+                    return JsonResponse(
+                        {
+                            "ok": True,
+                            "phone_verified": True,
+                            "phone_display": mask_phone_number(user.phone_e164),
+                            "message": "Your phone is verified. It will not be shared until you enable phone-sharing consent.",
+                        }
+                    )
+                messages.success(
+                    request,
+                    "Your phone is verified. It will not be shared until you enable phone-sharing consent.",
+                )
+                return redirect("donors:profile")
+            form.add_error(None, "The code is invalid, expired, or already used.")
+        if wants_json:
+            return JsonResponse({"ok": False, "errors": _json_form_errors(form)}, status=400)
+
+    return render(
+        request,
+        "accounts/secondary_phone_verify.html",
+        {
+            "form": form,
+            "phone_display": mask_phone_number(user.phone_e164),
+        },
+    )
+
+
 @limited_by_ip(scope="phone-reset-send", limit=5, window_seconds=3600)
 @require_http_methods(["GET", "POST"])
 def phone_password_reset(request):
@@ -216,6 +425,7 @@ def phone_password_reset(request):
     if request.method == "POST" and form.is_valid():
         user = get_user_model().objects.filter(
             phone_e164=form.cleaned_data["phone_e164"],
+            email__isnull=True,
             account_status=AccountStatus.ACTIVE,
             phone_verified_at__isnull=False,
         ).first()
@@ -246,6 +456,7 @@ def phone_password_reset_verify(request):
     if request.method == "POST" and form.is_valid():
         user = get_user_model().objects.filter(
             phone_e164=form.cleaned_data["phone_e164"],
+            email__isnull=True,
             account_status=AccountStatus.ACTIVE,
             phone_verified_at__isnull=False,
         ).first()
@@ -301,7 +512,16 @@ class ThrottledPasswordResetView(auth_views.PasswordResetView):
     subject_template_name = "accounts/password_reset_subject.txt"
     success_url = reverse_lazy("accounts:password_reset_done")
 
-    @limited_by_ip(scope="password-reset", limit=5, window_seconds=3600)
+    @limited_by_ip(
+        scope="password-reset",
+        limit=10,
+        window_seconds=3600,
+        limit_setting="PASSWORD_RESET_REQUEST_THROTTLE_LIMIT",
+        window_setting="PASSWORD_RESET_REQUEST_THROTTLE_WINDOW_SECONDS",
+        message="Too many password reset requests. Please try again later.",
+        accessible_response=True,
+        include_retry_after=False,
+    )
     def dispatch(self, request, *args, **kwargs):
         return super().dispatch(request, *args, **kwargs)
 
@@ -335,7 +555,16 @@ def google_link(request):
     return render(
         request,
         "accounts/google_link.html",
-        {"google_account_linked": linked},
+        {
+            "google_account_linked": linked,
+            "phone_display": mask_phone_number(request.user.phone_e164),
+            "phone_verified": bool(request.user.phone_e164 and request.user.phone_verified_at),
+            "can_add_phone": bool(
+                request.user.email
+                and request.user.email_verified_at
+                and not request.user.phone_verified_at
+            ),
+        },
     )
 
 

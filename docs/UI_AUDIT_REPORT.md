@@ -67,3 +67,71 @@ The machine-readable per-page status combines route/geometry, expected active na
 2. Use the captured screenshots as a baseline before any per-page redesign and update only the target page’s reviewed baseline after an intentional design change.
 3. Add isolated synthetic records for safe detail-page coverage and an explicit moderator fixture for moderator-only pages, keeping mutation workflows out of the baseline.
 4. Perform manual keyboard, form validation, consent, location-picker and authenticated browser review when a separately provided test session/browser harness is available.
+
+
+---
+
+## Comprehensive Full-Site UI, UX & Workflow Audit (2026-11-28)
+
+**Environment:** Playwright Chromium against Django `live_server` (`config.settings.test`), isolated in-memory SQLite, synthetic active donor, recipient, and moderator accounts.
+**Viewports tested:** `360px`, `390px`, `768px`, `1366px`.
+
+### Complete Page Inventory & Audit Status
+
+| Page / Route | Template | Purpose | Status |
+|---|---|---|---|
+| `/` (Guest) | `templates/pages/home.html` | Public landing page | PASS |
+| `/how-it-works/` | `templates/pages/how_it_works.html` | Platform flow overview | PASS |
+| `/privacy/` | `templates/pages/privacy.html` | Privacy notice | PASS |
+| `/safety/` | `templates/pages/safety.html` | Safety & non-clinical disclaimer | PASS |
+| `/terms/` | `templates/pages/terms.html` | Terms of use | PASS |
+| `/contact/` | `templates/pages/contact.html` | Contact information | PASS |
+| `/location-demo/` | `templates/pages/location_demo.html` | Dev-only location picker demo (`DEBUG=True` only; 404 in non-debug) | EXPECTED 404 (dev-only) |
+| `/accounts/login/` | `templates/accounts/login.html` | Sign in | PASS |
+| `/accounts/register/` | `templates/accounts/register.html` | Account registration | PASS |
+| `/accounts/register/submitted/` | `templates/accounts/registration_submitted.html` | Registration confirmation | PASS |
+| `/accounts/verify/request/` | `templates/accounts/verification_start.html` | Request verification code | PASS |
+| `/accounts/verify/` | `templates/accounts/verify.html` | Account OTP verification | PASS |
+| `/accounts/password-reset/` | `templates/accounts/password_reset_form.html` | Email password reset request | PASS |
+| `/accounts/password-reset/done/` | `templates/accounts/password_reset_done.html` | Password reset request sent | PASS |
+| `/accounts/password-reset/phone/` | `templates/accounts/phone_password_reset.html` | Phone password reset request | PASS |
+| `/accounts/password-reset/complete/` | `templates/accounts/password_reset_complete.html` | Password reset complete | PASS |
+| `/` (Authenticated) | `templates/pages/dashboard.html` | Authenticated workspace dashboard | FIXED & PASS |
+| `/app/` | `templates/donors/search.html` | Potential donor search | FIXED & PASS |
+| `/app/donor-profile/` | `templates/donors/profile_form.html` | Simplified donor profile editor | FIXED & PASS |
+| `/app/requests/` | `templates/requests/list.html` | User's blood requests list | PASS |
+| `/app/requests/new/` | `templates/requests/form.html` | Create blood request | PASS |
+| `/app/requests/<uuid>/` | `templates/requests/detail.html` | Blood request detail | PASS |
+| `/app/requests/<uuid>/edit/` | `templates/requests/form.html` | Edit blood request | PASS |
+| `/app/contact-requests/` | `templates/connections/home.html` | Contact requests hub | PASS |
+| `/app/contact-requests/new/` | `templates/connections/create.html` | Send contact request to donor | PASS |
+| `/app/contact-requests/incoming/` | `templates/connections/incoming.html` | Incoming requests for donor | PASS |
+| `/app/contact-requests/incoming/<uuid>/` | `templates/connections/detail.html` | Incoming contact request detail | PASS |
+| `/app/contact-requests/outgoing/` | `templates/connections/outgoing.html` | Outgoing requests from requester | PASS |
+| `/app/contact-requests/outgoing/<uuid>/` | `templates/connections/detail.html` | Outgoing contact request detail | PASS |
+| `/app/connections/chat/` | `templates/connections/inbox.html` | Accepted connections chat inbox | PASS |
+| `/app/connections/<uuid>/` | `templates/connections/connection_detail.html` | Accepted connection detail & consented channels | PASS |
+| `/app/connections/<uuid>/chat/` | `templates/connections/conversation.html` | Private participant chat conversation | PASS |
+| `/app/notifications/` | `templates/notifications/list.html` | In-app notifications list | PASS |
+| `/app/settings/privacy/` | `templates/governance/privacy_settings.html` | Consent & privacy controls | PASS |
+| `/accounts/google/link/` | `templates/accounts/google_link.html` | Account access & Google linking | PASS |
+| `/accounts/phone/add/` | `templates/accounts/secondary_phone_add.html` | Standalone secondary phone entry | PASS |
+| `/app/moderation/reports/` | `templates/moderation/report_list.html` | Moderator report queue | PASS |
+| `/app/operations/` | `templates/analytics/dashboard.html` | Moderator aggregate operations dashboard | PASS |
+
+*(Dynamic token/redirect-only routes not directly rendered as standalone landing views: `/accounts/password-reset/<uidb64>/<token>/`, `/accounts/password-reset/phone/verify/`, `/accounts/password-reset/phone/confirm/`, `/accounts/phone/verify/` when no challenge exists, `/app/moderation/reports/<uuid>/` when no synthetic report is seeded, and POST/action endpoints.)*
+
+### Issues Found & Fixed
+1. **Dashboard mobile button clipping & narrow heading wrap (`360px`, `390px`)**: `.dashboard-empty-copy .dashboard-primary-action` inherited `margin-left: 2.9rem` from an earlier `@media (max-width: 720px)` rule while `width: 100%` was applied, clipping 2px past the right viewport edge, and `.dashboard-section-heading > div` wrapped into a narrow column. Fixed in `static/css/authenticated_app.css`.
+2. **Donor search & preview leading comma**: When only `district` was populated on a `DonorProfile`, the area label rendered `, Dhaka`. Fixed in `templates/donors/search.html` and `templates/donors/profile_form.html` to render `Dhaka` cleanly.
+3. **Public page `/favicon.ico` 404 console error**: Added `<link rel="icon" href="data:,">` in `templates/base.html` so browsers do not log 404 errors on public pages.
+4. **Donor profile `location_confirmed` validation re-render bug**: `yesno:'true,false'` treated the bound string `"false"` as truthy on re-render. Fixed in `templates/donors/profile_form.html`.
+5. **Places suggestion blur-timer race**: Clicking `Search` blurred the input and let a 120ms timeout detach newly rendered suggestions. Fixed via `blurCloseTimer` cancellation in `static/js/location_picker.js`.
+
+### Verification Results
+- **Full-site Playwright audit**: 37 active routes × 4 viewports (`360px`, `390px`, `768px`, `1366px`) — **37 audited, 0 issues** (0 horizontal overflows, 0 clipped controls, 0 browser/console/network errors).
+- **Focused Django & E2E test suite**: `.\.venv\Scripts\python.exe -m pytest --ds=config.settings.test --no-migrations tests/test_donor_profile_flows.py tests/test_account_phone_contact.py tests/test_contact_requests.py tests/test_app_dashboard.py tests/test_donor_search.py tests/test_public_pages.py tests/e2e/test_secondary_phone_contact.py tests/e2e/test_location_selectors.py -q --tb=short -p no:cacheprovider` — **104 passed, 6 subtests passed**.
+- **JS syntax checks**: `node --check static/js/donor_profile_phone.js` and `node --check static/js/location_picker.js` — **passed**.
+- **Django system check**: `.\.venv\Scripts\python.exe manage.py check --settings=config.settings.test` — **System check identified no issues (0 silenced)**.
+- **Migration consistency check**: `.\.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test` — **No changes detected**.
+- **Diff check**: `git diff --check` — **passed**.

@@ -14,6 +14,7 @@ class NotificationType(models.TextChoices):
     CONTACT_REQUEST_DECLINED = "CONTACT_REQUEST_DECLINED", "Contact request declined"
     CONTACT_REQUEST_CANCELLED = "CONTACT_REQUEST_CANCELLED", "Contact request cancelled"
     CONTACT_REQUEST_EXPIRED = "CONTACT_REQUEST_EXPIRED", "Contact request expired"
+    CONNECTION_MESSAGE = "CONNECTION_MESSAGE", "New connection message"
 
 
 class DeliveryStatus(models.TextChoices):
@@ -41,6 +42,7 @@ class Notification(models.Model):
     body = models.CharField(max_length=300)
     resource_type = models.CharField(max_length=40, null=True, blank=True)
     resource_id = models.UUIDField(null=True, blank=True)
+    idempotency_key = models.UUIDField(null=True, blank=True)
     channel = models.CharField(
         max_length=20,
         choices=NotificationChannel.choices,
@@ -86,5 +88,10 @@ class Notification(models.Model):
                     | Q(resource_type__isnull=False, resource_id__isnull=False)
                 ),
                 name="notify_resource_pair_valid",
+            ),
+            models.UniqueConstraint(
+                fields=["recipient", "notification_type", "channel", "idempotency_key"],
+                condition=Q(idempotency_key__isnull=False),
+                name="notify_idempotency_uniq",
             ),
         ]

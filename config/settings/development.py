@@ -21,7 +21,6 @@ DEVELOPMENT_THROTTLE_OVERRIDES = {
         "phone-reset-send",
         "phone-reset-attempt",
         "login",
-        "password-reset",
         "google-oauth-start",
         "google-oauth-callback",
         "donor-search",
@@ -34,6 +33,8 @@ DEVELOPMENT_THROTTLE_OVERRIDES = {
         "api-contact-create",
     )
 }
+if DEBUG:
+    PASSWORD_RESET_REQUEST_THROTTLE_LIMIT = 20
 DEVELOPMENT_VERIFICATION_SEND_COOLDOWN_SECONDS = 0
 DEVELOPMENT_VERIFICATION_MAX_SENDS_PER_HOUR = 1000
 _DEVELOPMENT_PER_USER_RATE_LIMIT = "1000/h/user"

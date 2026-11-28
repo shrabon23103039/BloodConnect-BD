@@ -115,6 +115,33 @@ Public request read responses include nullable `request_location_label`, but it 
 - `GET /connections/{public_id}/`
 - `POST /connections/{public_id}/close/`
 
+### Accepted-connection chat API (P5-07 Stage 2 implemented)
+- `GET /api/v1/connections/{connection_id}/messages/` — page-number-paginated history, including read-only history after the Connection or BloodRequest closes.
+- `POST /api/v1/connections/{connection_id}/messages/` — send a text message only while the Connection is active and its BloodRequest is open and unexpired.
+
+The history response uses the existing 20-item page-number format and returns messages in ascending `created_at`, then `id`, order:
+```json
+{
+  "count": 1,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": "message-uuid",
+      "body": "Plain-text message",
+      "created_at": "2026-11-26T12:00:00Z",
+      "is_mine": false
+    }
+  ]
+}
+```
+
+Send requests contain only `{"body":"..."}` and successful sends return the same message shape with HTTP 201. Messages are limited to 2,000 characters; empty/whitespace-only bodies and additional fields (including attachments or client-supplied author IDs) are rejected. Sending is limited to 30 requests per IP per 60 seconds by the existing cache-backed API throttle.
+
+Both operations require the existing Bearer-token or session authentication and an active account. The shared Stage 1 service verifies on every operation that the caller is the Connection's requester or assigned donor, the associated ContactRequest is accepted, and the request belongs to that recipient. Unauthorized and unavailable Connection/conversation IDs receive the same non-disclosing 404 response. Sending delegates to the Stage 1 service, which additionally requires an active Connection and an open, unexpired BloodRequest; closed history remains readable. The author is always derived from the authenticated principal.
+
+Responses expose only message ID, body, timestamp and the caller-relative `is_mine` flag. They never include phone/email, participant IDs, or unrelated request/user data, and messages are not returned through public donor or request endpoints. The existing notification read endpoint and unread badge remain authoritative for generic message-notification state; notification copy contains no message text or contact details. Web pages, notifications, WebSocket/push delivery, attachments, edit/delete, and message read receipts remain outside Stage 2.
+
 ### Notifications
 - `GET /notifications/`
 - `POST /notifications/{public_id}/read/`
@@ -239,7 +266,7 @@ After acceptance, only explicitly consented fields may be returned to the author
 }
 ```
 
-The example is illustrative only. Never use a real phone number in fixtures or documentation.
+The example is illustrative only. Never use a real phone number in fixtures or documentation. For the proposed P5-07 flow, the donor's verified phone is disclosed only to the requester when the latest phone-sharing consent is granted; donor profile data and chat authorization remain separate.
 
 ## 7. HTTP status guidance
 

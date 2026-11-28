@@ -1,5 +1,7 @@
+import json
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -10,7 +12,7 @@ from rest_framework.test import APIClient
 
 from apps.accounts.models import AccountStatus
 from apps.api.token_services import issue_token_pair
-from apps.connections.models import ContactRequest, ContactRequestStatus
+from apps.connections.models import ContactRequest, ContactRequestStatus, Message
 from apps.donors.models import (
     AvailabilityStatus,
     BloodGroup,
@@ -19,7 +21,7 @@ from apps.donors.models import (
 )
 from apps.governance.models import ConsentType, record_consent
 from apps.locations.models import Location, LocationLevel
-from apps.requests.models import BloodRequest
+from apps.requests.models import BloodRequest, BloodRequestStatus
 from apps.requests.services import create_blood_request
 
 
@@ -110,6 +112,30 @@ class ApiResourceTests(TestCase):
         token_pair = issue_token_pair(user=user)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token_pair['access_token']}")
         return token_pair
+
+    def create_accepted_connection(self, blood_request=None):
+        self.authenticate(self.recipient)
+        created = self.client.post(
+            reverse("api_v1:contact_request_list"),
+            {
+                "donor_id": str(self.donor.pk),
+                "blood_request_id": str((blood_request or self.blood_request).pk),
+            },
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.data)
+        contact_request_id = created.json()["id"]
+        self.authenticate(self.donor_user)
+        accepted = self.client.post(
+            reverse(
+                "api_v1:contact_request_action",
+                args=[contact_request_id, "accept"],
+            ),
+            {},
+            format="json",
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.data)
+        return ContactRequest.objects.get(pk=contact_request_id).connection.pk
 
     def test_guest_donor_search_is_paginated_and_consent_gated(self):
         response = self.client.get(reverse("api_v1:donor_list"))
@@ -481,3 +507,259 @@ class ApiResourceTests(TestCase):
         self.assertEqual(throttled.json()["error"]["code"], "RATE_LIMITED")
         self.assertEqual(throttled["Retry-After"], "60")
         self.assertEqual(throttled.json()["error"]["request_id"], throttled["X-Request-ID"])
+
+    def test_connection_messages_allow_both_participants_with_private_response_allowlist(self):
+        connection_id = self.create_accepted_connection()
+        messages_url = reverse("api_v1:connection_messages", args=[connection_id])
+
+        self.authenticate(self.recipient)
+        empty_history = self.client.get(messages_url)
+        self.assertEqual(empty_history.status_code, 200)
+        self.assertEqual(empty_history.json()["count"], 0)
+
+        requester_send = self.client.post(
+            messages_url,
+            {"body": "  Synthetic requester message  "},
+            format="json",
+        )
+        self.assertEqual(requester_send.status_code, 201, requester_send.data)
+        self.assertEqual(requester_send.json()["body"], "Synthetic requester message")
+        self.assertTrue(requester_send.json()["is_mine"])
+        self.assertEqual(
+            set(requester_send.json()),
+            {"id", "body", "created_at", "is_mine"},
+        )
+        self.assertNotIn(self.donor_user.email, str(requester_send.json()))
+        self.assertEqual(Message.objects.get().author, self.recipient)
+
+        self.authenticate(self.donor_user)
+        donor_history = self.client.get(messages_url)
+        self.assertEqual(donor_history.status_code, 200)
+        self.assertEqual(donor_history.json()["results"][0]["body"], "Synthetic requester message")
+        self.assertFalse(donor_history.json()["results"][0]["is_mine"])
+        donor_send = self.client.post(
+            messages_url,
+            {"body": "Synthetic donor reply"},
+            format="json",
+        )
+        self.assertEqual(donor_send.status_code, 201, donor_send.data)
+        self.assertTrue(donor_send.json()["is_mine"])
+        self.assertEqual(
+            Message.objects.get(body="Synthetic donor reply").author,
+            self.donor_user,
+        )
+
+        self.authenticate(self.recipient)
+        shared_history = self.client.get(messages_url)
+        self.assertEqual(
+            [item["body"] for item in shared_history.json()["results"]],
+            ["Synthetic requester message", "Synthetic donor reply"],
+        )
+        self.assertEqual(
+            [item["is_mine"] for item in shared_history.json()["results"]],
+            [True, False],
+        )
+
+    def test_connection_message_session_posts_require_csrf(self):
+        connection_id = self.create_accepted_connection()
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.recipient)
+        chat_page = csrf_client.get(
+            reverse("connection_conversation", args=[connection_id])
+        )
+        self.assertEqual(chat_page.status_code, 200)
+        csrf_token = csrf_client.cookies["csrftoken"].value
+        messages_url = reverse("api_v1:connection_messages", args=[connection_id])
+        payload = json.dumps({"body": "Synthetic CSRF-protected message"})
+
+        rejected = csrf_client.post(
+            messages_url,
+            data=payload,
+            content_type="application/json",
+        )
+        self.assertEqual(rejected.status_code, 403)
+        self.assertEqual(Message.objects.count(), 0)
+
+        accepted = csrf_client.post(
+            messages_url,
+            data=payload,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=csrf_token,
+        )
+        self.assertEqual(accepted.status_code, 201, accepted.content)
+        self.assertEqual(Message.objects.count(), 1)
+
+    def test_connection_messages_require_authentication_and_hide_nonparticipant_ids(self):
+        connection_id = self.create_accepted_connection()
+        messages_url = reverse("api_v1:connection_messages", args=[connection_id])
+        self.authenticate(self.recipient)
+        seeded = self.client.post(
+            messages_url,
+            {"body": "Private synthetic chat text"},
+            format="json",
+        )
+        self.assertEqual(seeded.status_code, 201)
+
+        self.client.credentials()
+        self.assertEqual(self.client.get(messages_url).status_code, 401)
+        self.assertEqual(
+            self.client.post(messages_url, {"body": "Unauthorized"}, format="json").status_code,
+            401,
+        )
+
+        self.authenticate(self.other)
+        for response in (
+            self.client.get(messages_url),
+            self.client.post(messages_url, {"body": "Unauthorized"}, format="json"),
+        ):
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn("Private synthetic chat text", str(response.content))
+            self.assertNotIn(self.donor_user.email, str(response.content))
+
+        missing_url = reverse("api_v1:connection_messages", args=[uuid4()])
+        missing_get = self.client.get(missing_url)
+        missing_post = self.client.post(
+            missing_url,
+            {"body": "Unknown connection"},
+            format="json",
+        )
+        self.assertEqual(missing_get.status_code, 404)
+        self.assertEqual(missing_post.status_code, 404)
+        malformed_url = "/api/v1/connections/not-a-uuid/messages/"
+        self.assertEqual(self.client.get(malformed_url).status_code, 404)
+        self.assertEqual(Message.objects.count(), 1)
+
+    def test_connection_message_rejects_empty_whitespace_oversized_and_non_text_payloads(self):
+        connection_id = self.create_accepted_connection()
+        messages_url = reverse("api_v1:connection_messages", args=[connection_id])
+        self.authenticate(self.recipient)
+
+        for body in ("", " \t\n", "x" * 2001):
+            with self.subTest(body_length=len(body)):
+                response = self.client.post(
+                    messages_url,
+                    {"body": body},
+                    format="json",
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json()["error"]["code"], "VALIDATION_ERROR")
+
+        for payload in (
+            {"body": 123},
+            {"body": "text only", "attachment": "not accepted"},
+        ):
+            with self.subTest(payload=payload):
+                response = self.client.post(messages_url, payload, format="json")
+                self.assertEqual(response.status_code, 400)
+
+        self.assertEqual(Message.objects.count(), 0)
+
+    def test_connection_message_history_is_readable_but_sending_stops_with_closed_lifecycle(self):
+        scenarios = ("connection_closed", "request_closed", "request_expired")
+        for scenario in scenarios:
+            with self.subTest(scenario=scenario):
+                blood_request = create_blood_request(
+                    user=self.recipient,
+                    values=self.request_values(),
+                    publish=True,
+                )
+                connection_id = self.create_accepted_connection(blood_request)
+                messages_url = reverse(
+                    "api_v1:connection_messages",
+                    args=[connection_id],
+                )
+                self.authenticate(self.recipient)
+                seeded = self.client.post(
+                    messages_url,
+                    {"body": "Readable history"},
+                    format="json",
+                )
+                self.assertEqual(seeded.status_code, 201, seeded.data)
+
+                if scenario == "connection_closed":
+                    closed = self.client.post(
+                        reverse(
+                            "api_v1:connection_action",
+                            args=[connection_id, "close"],
+                        ),
+                        {},
+                        format="json",
+                    )
+                    self.assertEqual(closed.status_code, 200, closed.data)
+                elif scenario == "request_closed":
+                    BloodRequest.objects.filter(pk=blood_request.pk).update(
+                        status=BloodRequestStatus.FULFILLED
+                    )
+                else:
+                    expires_at = timezone.now() - timedelta(days=1)
+                    BloodRequest.objects.filter(pk=blood_request.pk).update(
+                        created_at=expires_at - timedelta(days=1),
+                        expires_at=expires_at,
+                    )
+
+                history = self.client.get(messages_url)
+                self.assertEqual(history.status_code, 200)
+                self.assertEqual(history.json()["results"][0]["body"], "Readable history")
+
+                send = self.client.post(
+                    messages_url,
+                    {"body": "Must remain read-only"},
+                    format="json",
+                )
+                self.assertEqual(send.status_code, 400)
+                self.assertEqual(Message.objects.filter(conversation__connection_id=connection_id).count(), 1)
+
+    def test_connection_message_history_is_chronological_and_bounded_to_twenty_per_page(self):
+        connection_id = self.create_accepted_connection()
+        conversation = ContactRequest.objects.get(
+            connection__pk=connection_id
+        ).connection.conversation
+        first_created = timezone.now() - timedelta(days=1)
+        for index in range(25):
+            Message.objects.create(
+                conversation=conversation,
+                author=self.recipient,
+                body=f"Message {index:02d}",
+                created_at=first_created + timedelta(seconds=index),
+            )
+
+        self.authenticate(self.recipient)
+        messages_url = reverse("api_v1:connection_messages", args=[connection_id])
+        first_page = self.client.get(messages_url)
+        second_page = self.client.get(f"{messages_url}?page=2")
+        self.assertEqual(first_page.status_code, 200)
+        self.assertEqual(first_page.json()["count"], 25)
+        self.assertEqual(len(first_page.json()["results"]), 20)
+        self.assertIsNotNone(first_page.json()["next"])
+        self.assertEqual(len(second_page.json()["results"]), 5)
+        self.assertIsNone(second_page.json()["next"])
+        self.assertEqual(
+            [item["body"] for item in first_page.json()["results"]],
+            [f"Message {index:02d}" for index in range(20)],
+        )
+        self.assertEqual(
+            [item["body"] for item in second_page.json()["results"]],
+            [f"Message {index:02d}" for index in range(20, 25)],
+        )
+
+    def test_connection_message_send_throttle_uses_existing_safe_api_response(self):
+        connection_id = self.create_accepted_connection()
+        messages_url = reverse("api_v1:connection_messages", args=[connection_id])
+        self.authenticate(self.recipient)
+        for index in range(30):
+            response = self.client.post(
+                messages_url,
+                {"body": f"Rate-limit message {index}"},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 201, response.data)
+
+        throttled = self.client.post(
+            messages_url,
+            {"body": "Rate limit exceeded"},
+            format="json",
+        )
+        self.assertEqual(throttled.status_code, 429)
+        self.assertEqual(throttled.json()["error"]["code"], "RATE_LIMITED")
+        self.assertEqual(throttled["Retry-After"], "60")
+        self.assertEqual(Message.objects.count(), 30)

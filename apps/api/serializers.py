@@ -2,7 +2,7 @@
 
 from rest_framework import serializers
 
-from apps.connections.models import ContactRequest
+from apps.connections.models import ContactRequest, Message
 from apps.donors.models import DonorProfile
 from apps.requests.models import BloodRequest
 
@@ -65,6 +65,43 @@ class ConnectionReadSerializer(serializers.Serializer):
     status = serializers.CharField()
     created_at = serializers.DateTimeField()
     contact = serializers.DictField(allow_null=True)
+
+
+class ConversationMessageWriteSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Message
+        fields = ("body",)
+        extra_kwargs = {
+            "body": {
+                "write_only": True,
+                "trim_whitespace": False,
+            },
+        }
+
+    def validate(self, attrs):
+        unknown_fields = set(self.initial_data.keys()) - {"body"}
+        if unknown_fields:
+            raise serializers.ValidationError(
+                {"non_field_errors": ["Only a text body is accepted."]}
+            )
+        if not isinstance(self.initial_data.get("body"), str):
+            raise serializers.ValidationError(
+                {"body": ["Enter a text message."]}
+            )
+        return attrs
+
+
+class ConversationMessageReadSerializer(serializers.ModelSerializer):
+    is_mine = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Message
+        fields = ("id", "body", "created_at", "is_mine")
+        read_only_fields = fields
+
+    def get_is_mine(self, message) -> bool:
+        request = self.context.get("request")
+        return bool(request and message.author_id == request.user.pk)
 
 
 class DonorSearchSerializer(serializers.ModelSerializer):
@@ -186,3 +223,10 @@ class PaginatedConnectionSerializer(serializers.Serializer):
     next = serializers.URLField(allow_null=True)
     previous = serializers.URLField(allow_null=True)
     results = ConnectionReadSerializer(many=True)
+
+
+class PaginatedConversationMessageSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = ConversationMessageReadSerializer(many=True)

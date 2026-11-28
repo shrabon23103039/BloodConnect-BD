@@ -6,7 +6,7 @@
     <div>
       <p class="app-page-eyebrow">Updates</p>
       <h1>Notifications</h1>
-      <p>Review updates about contact requests and account activity.</p>
+      <p>Review updates about contact requests, conversations and account activity.</p>
     </div>
   </header>
   {% if notifications %}
@@ -27,6 +27,9 @@
             {% else %}
               <a class="btn btn-outline-brand btn-sm" href="{% url 'connections:outgoing_detail' item.resource_id %}">Open contact request</a>
             {% endif %}
+          {% endif %}
+          {% if item.resource_type == "connection" and item.notification_type == "CONNECTION_MESSAGE" %}
+            <a class="btn btn-outline-brand btn-sm" href="{% url 'connection_conversation' item.resource_id %}">Open conversation</a>
           {% endif %}
           {% if not item.read_at %}
             <form method="post" action="{% url 'notifications:read' item.pk %}">{% csrf_token %}<button class="btn btn-outline-secondary btn-sm" type="submit">Mark as read</button></form>

@@ -153,11 +153,17 @@ class DonorProfileFlowTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Edit Donor Profile")
-        self.assertContains(response, "Quick tips")
+        self.assertNotContains(response, "Quick tips")
         self.assertContains(response, "Back to Find Donors")
         self.assertContains(response, f'href="{reverse("donors:search")}"')
-        self.assertContains(response, "Your contact details are shared only after you accept a request")
-        self.assertContains(response, "Map search is unavailable right now.")
+        self.assertContains(response, "Contact details stay private until you accept a request.")
+        self.assertContains(response, "Choose on map")
+        self.assertContains(response, "Last blood donation date (optional)")
+        self.assertContains(response, "I haven’t donated before")
+        self.assertContains(response, "not a medical eligibility assessment")
+        self.assertContains(response, "Additional details")
+        self.assertContains(response, "Share my phone after I accept a request")
+        self.assertContains(response, "Save donor profile")
         self.assertNotContains(response, "GOOGLE_MAPS_BROWSER_API_KEY")
         self.assertContains(response, 'aria-describedby="profile-contact-help"')
         self.assertContains(response, "(required)")
@@ -167,13 +173,9 @@ class DonorProfileFlowTests(TestCase):
         self.assertContains(response, "Not listed in search")
         self.assertContains(response, "Preview your public profile")
         self.assertContains(response, 'class="donor-search__result card"')
-        self.assertContains(response, "Blood &amp; location")
-        self.assertContains(response, "Contact preference")
-        self.assertContains(response, "Donation history")
         self.assertNotContains(response, "Area choices are temporarily unavailable")
         self.assertNotContains(response, 'name="division"')
         self.assertNotContains(response, 'name="district"')
-        self.assertNotContains(response, "phone_e164")
         self.assertContains(response, "Cancel")
 
     def test_map_area_updates_legacy_area_and_places_reversibly(self):
@@ -329,14 +331,191 @@ class DonorProfileFlowTests(TestCase):
         self.user.save(
             update_fields=["email", "phone_e164", "phone_verified_at", "email_verified_at", "updated_at"]
         )
+        record_consent(
+            user=self.user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
 
         response = self.client.get(self.url)
         form = response.context["form"]
         self.assertNotIn("share_email_after_accept", form.fields)
-        self.assertIn("share_phone_after_accept", form.fields)
+        self.assertNotIn("share_phone_after_accept", form.fields)
         self.assertEqual(
             [value for value, label in form.fields["preferred_contact_method"].choices],
             [PreferredContactMethod.IN_APP, PreferredContactMethod.PHONE_AFTER_ACCEPT],
+        )
+        privacy_response = self.client.get(reverse("governance:privacy_settings"))
+        self.assertIn("phone_share_after_accept", privacy_response.context["form"].fields)
+
+    def test_phone_contact_section_masks_number_and_shows_inline_verification_when_missing(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, 'data-role="inline-phone-input"')
+        self.assertContains(response, "Verify phone")
+        self.assertContains(response, reverse("accounts:phone_add"))
+        self.assertContains(response, "never shown in public donor search")
+        self.assertContains(response, "In-app chat is the default contact method for accepted requests.")
+
+        self.user.phone_e164 = "+8801700000012"
+        self.user.save(update_fields=["phone_e164", "updated_at"])
+        response = self.client.get(self.url)
+        self.assertNotContains(response, self.user.phone_e164)
+        self.assertContains(response, 'data-role="inline-phone-input"')
+
+        self.user.phone_verified_at = timezone.now()
+        self.user.save(update_fields=["phone_verified_at", "updated_at"])
+        response = self.client.get(self.url)
+        self.assertContains(response, "+880********12")
+        self.assertContains(response, "Verified")
+        self.assertNotContains(response, self.user.phone_e164)
+
+    def test_phone_share_consent_not_auto_granted_and_requires_verified_phone(self):
+        # Unverified phone cannot enable phone sharing consent.
+        response = self.client.post(
+            self.url,
+            self.profile_data(
+                preferred_contact_method=PreferredContactMethod.IN_APP,
+                share_email_after_accept="",
+                phone_share_after_accept="on",
+            ),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["form"].is_valid())
+        self.assertIn("phone_share_after_accept", response.context["form"].errors)
+
+        # Verify phone; saving profile without checking phone_share_after_accept must NOT auto-grant consent.
+        self.user.phone_e164 = "+8801700000019"
+        self.user.phone_verified_at = timezone.now()
+        self.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
+
+        response = self.client.post(
+            self.url,
+            self.profile_data(
+                preferred_contact_method=PreferredContactMethod.IN_APP,
+                share_email_after_accept="",
+            ),
+        )
+        self.assertRedirects(response, self.url)
+        profile = DonorProfile.objects.get(user=self.user)
+        self.assertFalse(has_current_contact_consent(profile=profile, channel="phone"))
+        self.assertFalse(profile.share_phone_after_accept)
+
+        # Explicitly checking phone_share_after_accept grants ConsentRecord without relying on legacy boolean.
+        response = self.client.post(
+            self.url,
+            self.profile_data(
+                preferred_contact_method=PreferredContactMethod.IN_APP,
+                share_email_after_accept="",
+                phone_share_after_accept="on",
+            ),
+        )
+        self.assertRedirects(response, self.url)
+        profile.refresh_from_db()
+        self.assertTrue(has_current_contact_consent(profile=profile, channel="phone"))
+        self.assertFalse(profile.share_phone_after_accept)
+
+        # Donor search never exposes phone number.
+        DonorProfile.objects.filter(pk=profile.pk).update(
+            division=self.division,
+            district=self.district,
+            availability_status=AvailabilityStatus.AVAILABLE,
+            profile_status=DonorProfileStatus.ACTIVE,
+            visibility_enabled=True,
+        )
+        record_consent(
+            user=self.user,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="draft-1",
+            granted=True,
+        )
+        search_response = self.client.get(reverse("donors:search"))
+        self.assertEqual(search_response.status_code, 200)
+        self.assertNotContains(search_response, "+8801700000019")
+
+    def test_last_donation_date_is_optional_and_never_donated_clears_date(self):
+        response = self.client.post(
+            self.url,
+            self.profile_data(
+                preferred_contact_method=PreferredContactMethod.IN_APP,
+                share_email_after_accept="",
+                last_donation_date="2026-01-15",
+                never_donated_before="on",
+            ),
+        )
+        self.assertRedirects(response, self.url)
+        profile = DonorProfile.objects.get(user=self.user)
+        self.assertIsNone(profile.last_donation_date)
+
+        response = self.client.post(
+            self.url,
+            self.profile_data(
+                preferred_contact_method=PreferredContactMethod.IN_APP,
+                share_email_after_accept="",
+                last_donation_date="2026-01-15",
+            ),
+        )
+        self.assertRedirects(response, self.url)
+        profile.refresh_from_db()
+        self.assertEqual(str(profile.last_donation_date), "2026-01-15")
+
+    def test_phone_preference_requires_verified_phone_and_current_ledger_consent(self):
+        self.user.email = None
+        self.user.email_verified_at = None
+        self.user.phone_e164 = "+8801700000000"
+        self.user.phone_verified_at = timezone.now()
+        self.user.save(
+            update_fields=[
+                "email",
+                "email_verified_at",
+                "phone_e164",
+                "phone_verified_at",
+                "updated_at",
+            ]
+        )
+        profile = DonorProfile.objects.create(
+            user=self.user,
+            blood_group=BloodGroup.O_POSITIVE,
+            share_phone_after_accept=True,
+        )
+        profile.preferred_contact_method = PreferredContactMethod.PHONE_AFTER_ACCEPT
+        profile.save(update_fields=["preferred_contact_method", "updated_at"])
+        record_consent(
+            user=self.user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
+        record_consent(
+            user=self.user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=False,
+        )
+        self.assertFalse(has_current_contact_consent(profile=profile, channel="phone"))
+
+        response = self.client.post(
+            self.url,
+            self.profile_data(preferred_contact_method=PreferredContactMethod.PHONE_AFTER_ACCEPT),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["form"].is_valid())
+        profile.refresh_from_db()
+        self.assertTrue(profile.share_phone_after_accept)
+        self.assertEqual(
+            profile.preferred_contact_method,
+            PreferredContactMethod.PHONE_AFTER_ACCEPT,
+        )
+        form = self.client.get(self.url).context["form"]
+        self.assertEqual(
+            [value for value, label in form.fields["preferred_contact_method"].choices],
+            [PreferredContactMethod.IN_APP],
+        )
+        self.assertEqual(
+            form["preferred_contact_method"].value(),
+            PreferredContactMethod.IN_APP,
         )
 
     def test_pause_and_deactivation_hide_the_profile_and_revoke_discovery(self):

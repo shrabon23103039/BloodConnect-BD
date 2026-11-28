@@ -62,6 +62,7 @@ Make potential blood-donor discovery and coordination more organized, privacy-co
 - Public landing page and product information.
 - Account registration, login, logout and password reset.
 - Email/phone verification integration seam; development may use a clearly labeled mock provider.
+- Active verified-email accounts may add one verified secondary phone for consent-gated donor contact. Email remains the login and password-reset identifier; phone sharing still requires separate current consent and donor acceptance.
 - Donor profile creation and editing.
 - Donor profile area selection using the existing Google Maps browser integration: the donor may select and confirm a general area, then explicitly consent to private storage of its point, general-area label, source and confirmation timestamp. This profile-only selector does not request GPS or enable donor matching; do not collect an exact street address.
 - Donor availability toggle.
@@ -76,6 +77,7 @@ Make potential blood-donor discovery and coordination more organized, privacy-co
 - Recipient-to-donor contact request.
 - Donor accept/decline workflow.
 - Contact detail disclosure only after acceptance and only for explicitly consented fields.
+- P5-07 Stages 1–4 are implemented and focused-verified: the accepted-connection chat page is available to the requester and assigned donor through their accepted-request pages, and the authenticated workspace includes a permanent Chat sidebar link and participant-scoped inbox. It uses the existing text-only API, refresh-based history and bounded pagination; no conversation is exposed before acceptance. The requester receives a Call action only when the donor's existing verified phone and current phone-sharing consent permit disclosure. Successfully sent messages create generic in-app notifications for the other participant through the existing unread/read workflow. Full P5-07 verification remains pending.
 - In-app notifications.
 - User reporting and blocking.
 - Admin moderation dashboard.
@@ -103,6 +105,7 @@ The following are not part of MVP and must not be quietly added by an agent:
 - Payments, commissions, paid donor ranking or sale of donor information.
 - Public display of donor phone numbers, email addresses or exact locations.
 - Public direct messaging before donor acceptance.
+- WebSockets, push-based chat, attachments, message editing or message deletion UI for the proposed P5-07 MVP.
 - Native mobile app in MVP; mobile is a future client using the same API.
 - Microservices, Kubernetes, event streaming or multi-region deployment in MVP.
 - Claiming 100,000 concurrent users or national production readiness without load-test and operational evidence.
@@ -158,6 +161,8 @@ As a donor, I want to decide whether to respond.
 - Acceptance reveals only the contact channels the donor consented to share.
 - Decline does not reveal private data.
 - Expired/cancelled requests cannot be accepted.
+
+**P5-07 addition (Stages 1–4 implemented and focused-verified; overall feature incomplete):** after acceptance, the requester can view relevant public donor-profile details, see the verified donor phone only when current consent allows, use a `tel:` Call action, and open a request-specific text conversation. The donor and requester reach the same conversation from their accepted-request pages or the authenticated Chat inbox. The permanent sidebar Chat item remains available without conversations; the inbox lists only the signed-in participant's accepted conversations, sorted by latest activity, with safely rendered previews and explicit unread message-notification counts from the existing read state. Chat authorization is independent of phone-sharing consent. Conversation history remains readable after request completion; message sending is disabled once the request or connection is closed. The chat UI uses server-rendered pages with refresh-based updates and paginated API history. A successfully sent message creates a generic in-app notification for only the other participant, linked to the protected conversation page; message content and contact details are excluded. Retention and account-deletion behavior remain unresolved and block production release until approved.
 
 ### US-07 — Report or block
 As a user, I want to report or block abusive accounts.

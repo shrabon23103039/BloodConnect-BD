@@ -96,10 +96,11 @@ Each Django app should own its models, migrations, selectors/query helpers, serv
 ## 3. Application boundaries
 
 - `accounts`: custom user, authentication, account status, role membership.
+- `accounts` retains exactly one identifier at initial registration. An active email account may add a verified secondary contact phone in the existing `phone_e164` field; email remains its only login/password-reset identifier. See ADR-039 for the challenge and schema rules.
 - `donors`: donor profile, visibility and availability.
 - `requests`: blood request lifecycle.
 - `matching`: discovery filters only; no medical compatibility logic.
-- `connections`: contact request state machine and accepted connection.
+- `connections`: contact request state machine, accepted connection and (proposed P5-07) request-specific text conversation.
 - `notifications`: in-app and external delivery.
 - `locations`: administrative geography.
 - `moderation`: reports, blocks and moderation cases.
@@ -133,6 +134,8 @@ Do not mix session and JWT policies accidentally. Document which endpoints accep
 - A user may read/update only their own private profile and requests unless an explicit permission allows otherwise.
 - A donor can act only on contact requests addressed to that donor.
 - A recipient can cancel only their own pending contact request.
+- Proposed P5-07 conversation reads and writes must independently authorize the authenticated requester or the donor assigned to the accepted connection. Recheck accepted state and request/connection lifecycle on every operation; do not rely on template visibility or caller-supplied participant IDs.
+- A conversation is unique per accepted Connection and resolves to its ContactRequest and BloodRequest. History is readable after completion; sending is permitted only while the connection is active and the blood request remains open.
 - Admin/moderator access is least-privilege and audited.
 - Never trust a role or owner ID sent by the client.
 
@@ -171,6 +174,8 @@ Celery tasks:
 - Reconcile failed notifications.
 
 A task failure must not roll back a successful contact-request database transaction. Use an outbox or durable notification record to avoid lost notifications.
+
+For P5-07, persist a generic in-app new-message notification in the same transaction as the message, then enqueue its existing outbox delivery after commit. Reuse the current notification badge/read workflow; notification title/body must not contain message text, donor phone, email or request details. Link only to the authorized request-specific conversation. Chat delivery is server-rendered and refresh-based; do not add WebSockets or a new message broker.
 
 ## 9. External APIs and adapters
 
@@ -252,6 +257,7 @@ Optimization order:
 ## 12. Observability
 
 - JSON structured request logs with an allowlist that omits URL paths, query strings, message text and exception tracebacks.
+- Never add message bodies, phone numbers, email addresses, or reset/authentication material to logs, audit metadata, metrics, or error responses.
 - Server-generated request correlation ID returned as `X-Request-ID`.
 - Error monitoring with PII scrubbing.
 - Metrics: request count, latency, status codes, queue depth, task failures, DB pool saturation.

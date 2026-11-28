@@ -7,6 +7,8 @@
 
 Registration and sign-in show an accessible, full-width “Continue with Google” action when backend Google OAuth is configured. The action uses a CSRF-protected POST. When configuration is absent it is disabled with an explanation and local email/phone access remains available. Submit announces the connection state to assistive technology and prevents duplicate submits. Cancellation and provider errors return generic messages. Signed-in users can explicitly link Google from Account access only while ACTIVE; no unlink action is offered. A new Google account still requires the existing Terms of Service and Privacy Notice consent. After account creation, its Google-verified email is used to request one BloodConnect email-verification challenge automatically. The browser goes directly to `/accounts/verify/` with the email held in the session and only the six-digit code as user input. GET/refresh does not send another code, and OAuth callback retries reuse a live challenge. Google verification alone never activates the BloodConnect account.
 
+An active email account may add and verify a secondary phone from Account access. The phone is contact-only; email remains the account's sign-in and password-reset identifier. Verification does not grant consent. A verified phone cannot be replaced through this flow.
+
 ## 1. Brand principles
 
 - Clear and reassuring, not alarmist.
@@ -126,6 +128,22 @@ Test at 360px, 390px, 768px, 1024px, 1366px and 1440px widths.
 - No phone/email/exact location in donor search card.
 - Verification badge text must explain what was checked.
 
+### Accepted connection and conversation (P5-07 chat UI implemented; overall feature incomplete)
+- Search cards open a public donor profile containing only public fields and a request-contact action. Never place phone, email, exact address or coordinates on the public profile.
+- After acceptance, show the requester relevant public donor details and the donor's verified phone only when current phone-sharing consent permits it. The Call control is a safe `tel:` link and is absent when disclosure is not allowed.
+- In the owner's donor profile, show only a masked account phone and whether it is verified. When no verified phone exists, provide “Add and verify phone number”; otherwise link to Privacy settings to manage phone-sharing consent. Phone contact preference is available only with both verified phone and current consent. Explain that in-app chat remains available, phone is never public, and email sharing has separate consent.
+- Both requester and assigned donor reach the same request-specific text conversation from their accepted-request pages. Keep the conversation distinct for each accepted Connection; do not combine threads solely by user pair.
+- Keep a permanent Chat entry in the authenticated desktop and mobile navigation, including when no conversations exist. The `/app/connections/chat/` inbox lists only accepted conversations belonging to the current requester or assigned donor, sorted by latest message activity; each row links to the existing protected conversation route and shows the other participant's display name, a minimal blood-group summary, a safely escaped latest-message preview, timestamp and any unread connection-message notification count.
+- Use only explicit unread `CONNECTION_MESSAGE` notification records scoped to the recipient and Connection for inbox/sidebar badges. These are unread notifications, not message read receipts; do not infer unread state from timestamps or mark a notification read just because a conversation was opened.
+- The inbox has a useful empty state explaining that chats appear after a donor accepts a contact request. It is server-rendered and uses ordinary page navigation; do not add asynchronous loading/error simulation or duplicate chat APIs. Shared application error handling remains authoritative.
+- Keep phone disclosure independent from chat permission. Disabling or withdrawing phone sharing removes future phone disclosure but does not disable chat.
+- Use server-rendered pages and ordinary refresh-based updates. No attachments, message editing/deletion UI, WebSockets or real-time infrastructure in this MVP.
+- Show an empty state and accessible send form while active. When the request or connection is closed, retain readable history and remove/disable the send control. Do not offer a reopen action.
+- The chat page uses the existing 20-message page-number API, loads the newest page first, offers a Load older messages control, and refreshes on user action. Render message bodies as text; keep the draft when a send fails and announce loading/error states accessibly.
+- New-message notifications use fixed generic copy and the existing unread notification badge. Do not show message text or contact details in previews, badges, or notification logs.
+- Mobile layouts must keep message text and send controls usable without horizontal overflow; use the existing request-workspace visual system.
+- Retention and account-deletion behavior are undecided. Do not claim indefinite retention; production release is blocked until policy and deletion behavior are approved.
+
 ### Badges
 - `Available`: donor opted to receive contact requests; not medical eligibility.
 - `Unavailable`: donor is not accepting requests.
@@ -231,14 +249,19 @@ Test at 360px, 390px, 768px, 1024px, 1366px and 1440px widths.
 
 #### Registration page and identifier contract (P12-10)
 
-- Accounts require exactly one login identifier: one email **or** one Bangladesh/general E.164 phone. They do not support both identifiers on one account.
+- Registration requires exactly one login identifier: one email **or** one Bangladesh/general E.164 phone. An active email account may later store one verified secondary phone for contact, but that phone is not an alternate sign-in or password-reset identifier.
 - Registration starts with an Email/Phone selector. Email mode shows and submits only `email`; Phone mode shows and submits only `phone_e164`. The inactive identifier is disabled/omitted from submission.
-- Preserve the existing backend field names and exactly-one/normalization rules. Valid email or normalized phone input must not trigger a missing-identifier error.
+- Preserve the existing registration field names and exactly-one/normalization rules. Valid email or normalized phone input must not trigger a missing-identifier error.
 - Place field errors beside their inputs. Use a concise, non-sensitive summary only when several fields fail. Duplicate identifiers remain generic to avoid enumeration.
 - New accounts remain PENDING. A successful registration is “Account created — verification required,” and the submitted identifier determines the email or phone verification step.
 - Password fields use at least 44px targets, show/hide controls preserve password value and focus, strength follows Django's existing validators, and confirmation provides match feedback plus server-authoritative mismatch errors.
 - Terms and Privacy acknowledgements remain required and remain beside accessible checkbox labels.
 - Submit once: show “Creating account…” with a spinner, disable duplicate submission, and show success animation only after a successful redirected response. Reduced motion disables movement.
+
+#### Password-reset confirmation fields
+
+- Reuse the registration password-field control, show/hide button, sizing and focus treatment. Each button controls only its own field and preserves the entered value.
+- Keep untouched fields neutral. Display a compact, marker-free password checklist with green checks for satisfied items and muted circles otherwise: minimum length, a number, a symbol, not entirely numeric, not commonly used, and not too similar to personal information. Update character-based indicators while typing; only show common-password and personal-similarity success after Django has actually evaluated them. Keep the final decision with the configured server validators. Announce confirmation mismatch accessibly and clear it as soon as the values match.
 
 Current `/app/` status: the simplified picker uses a plain editable input; Places API (New) suggestions and Geocoding initialize only after the Google Maps script callback and required libraries are available. The map, GPS, place selection, typed-address resolution and pin all update one client-side point. Selecting a hospital/place suggestion makes it the candidate point, but it is not confirmed until the user presses “Confirm location”; Places does not verify a facility. Nearby matching is not implemented; confirmation does not submit or search, and the radius is not applied. Requester coordinates stay in JavaScript memory and are not submitted to the administrative GET form, placed in the URL, stored or logged. Google/provider failure leaves the address field and administrative search usable. Direct Django commands do not load `.env`; export `GOOGLE_MAPS_BROWSER_API_KEY` into the process, while Compose forwards its `.env` value. This does not select a production/matching provider.
 

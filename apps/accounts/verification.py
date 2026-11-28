@@ -168,8 +168,17 @@ def _code_digest(challenge_id: UUID, purpose: str, code: str) -> str:
 
 def _channel_and_destination(user, purpose: str) -> tuple[str, str]:
     if purpose == VerificationPurpose.PASSWORD_RESET:
-        if not user.phone_e164:
+        if user.email or not user.phone_e164:
             raise VerificationUnavailable("Phone reset is available only for phone accounts.")
+        return VerificationChannel.PHONE, user.phone_e164
+    if purpose == VerificationPurpose.PHONE_CONTACT:
+        if (
+            not user.email
+            or not user.email_verified_at
+            or not user.phone_e164
+            or user.phone_verified_at
+        ):
+            raise VerificationUnavailable("A verified email account and unverified phone are required.")
         return VerificationChannel.PHONE, user.phone_e164
     if user.email:
         return VerificationChannel.EMAIL, user.email
@@ -187,16 +196,20 @@ def issue_challenge(
     """Create and deliver a bounded one-time challenge for an account."""
     if purpose not in VerificationPurpose.values:
         raise ValueError("Unsupported verification purpose.")
-    channel, destination = _channel_and_destination(user, purpose)
-    provider = get_verification_provider(channel)
     with transaction.atomic():
         locked_user = User.objects.select_for_update().get(pk=user.pk)
         if purpose == VerificationPurpose.ACCOUNT and locked_user.account_status != AccountStatus.PENDING:
             raise VerificationUnavailable("Only pending accounts can be verified.")
         if purpose == VerificationPurpose.PASSWORD_RESET and not locked_user.is_active:
             raise VerificationUnavailable("Only active accounts can reset a password.")
-        if purpose == VerificationPurpose.PASSWORD_RESET and not locked_user.phone_verified_at:
+        if purpose == VerificationPurpose.PASSWORD_RESET and (
+            not locked_user.phone_verified_at or locked_user.email
+        ):
             raise VerificationUnavailable("Phone reset requires a verified phone account.")
+        if purpose == VerificationPurpose.PHONE_CONTACT and not locked_user.is_active:
+            raise VerificationUnavailable("Only active accounts can verify a secondary phone.")
+        channel, destination = _channel_and_destination(locked_user, purpose)
+        provider = get_verification_provider(channel)
 
         now = timezone.now()
         if reuse_unexpired:
@@ -330,7 +343,20 @@ def consume_challenge(user: User, purpose: str, code: str) -> bool:
                 not locked_user.is_active
                 or not locked_user.phone_e164
                 or not locked_user.phone_verified_at
+                or locked_user.email
                 or challenge.channel != VerificationChannel.PHONE
             ):
                 return False
+        elif purpose == VerificationPurpose.PHONE_CONTACT:
+            if (
+                not locked_user.is_active
+                or not locked_user.email
+                or not locked_user.email_verified_at
+                or not locked_user.phone_e164
+                or locked_user.phone_verified_at
+                or challenge.channel != VerificationChannel.PHONE
+            ):
+                return False
+            locked_user.phone_verified_at = now
+            locked_user.save(update_fields=["phone_verified_at", "updated_at"])
         return True

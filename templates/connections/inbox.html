@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Chat inbox · BloodConnect BD{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/connection_inbox.css' %}">
+{% endblock %}
+{% block content %}
+<main class="app-utility-page connection-inbox" aria-labelledby="connection-inbox-heading">
+  <header class="app-page-header">
+    <div>
+      <p class="app-page-eyebrow">Accepted connections</p>
+      <h1 id="connection-inbox-heading">Chat inbox</h1>
+      <p>Your private conversations for accepted blood connections.</p>
+    </div>
+  </header>
+
+  {% if conversations %}
+  <section class="app-section-card connection-inbox__panel" aria-labelledby="connection-inbox-list-heading">
+    <h2 class="visually-hidden" id="connection-inbox-list-heading">Your conversations</h2>
+    <ul class="connection-inbox__list">
+      {% for conversation in conversations %}
+      <li class="connection-inbox__item">
+        <a class="connection-inbox__link"
+           href="{% url 'connection_conversation' conversation.connection_id %}"
+           aria-label="{% if conversation.connection.contact_request.recipient_id == user.pk %}Open chat with {{ conversation.connection.contact_request.donor_profile.user.display_name|default:'Conversation participant' }}{% else %}Open chat with {{ conversation.connection.contact_request.recipient.display_name|default:'Conversation participant' }}{% endif %}">
+          <div class="connection-inbox__participant">
+            <h2>
+              {% if conversation.connection.contact_request.recipient_id == user.pk %}
+                {{ conversation.connection.contact_request.donor_profile.user.display_name|default:"Conversation participant" }}
+              {% else %}
+                {{ conversation.connection.contact_request.recipient.display_name|default:"Conversation participant" }}
+              {% endif %}
+            </h2>
+            <p>Blood group: {{ conversation.connection.contact_request.blood_request.get_blood_group_display }}</p>
+          </div>
+          <div class="connection-inbox__preview">
+            <span class="connection-inbox__label">Latest message</span>
+            <p>{% if conversation.latest_message_body %}{{ conversation.latest_message_body|truncatechars:160 }}{% else %}No messages yet.{% endif %}</p>
+          </div>
+          <div class="connection-inbox__meta">
+            {% if conversation.latest_message_at %}
+            <time datetime="{{ conversation.latest_message_at|date:'c' }}">{{ conversation.latest_message_at|date:"M j, Y, g:i A" }}</time>
+            {% else %}
+            <time datetime="{{ conversation.created_at|date:'c' }}">Started {{ conversation.created_at|date:"M j, Y" }}</time>
+            {% endif %}
+            {% if conversation.unread_notification_count %}
+            <span class="connection-inbox__unread"
+                  aria-label="{{ conversation.unread_notification_count }} unread message notifications">
+              {{ conversation.unread_notification_count }}
+            </span>
+            {% endif %}
+          </div>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+  {% else %}
+  <section class="app-section-card app-empty-state connection-inbox__empty"
+           aria-labelledby="connection-inbox-empty-heading">
+    <span class="app-empty-state__icon" aria-hidden="true">Chat</span>
+    <h2 id="connection-inbox-empty-heading">No conversations yet</h2>
+    <p>Chats appear here after a donor accepts your contact request.</p>
+    <a href="{% url 'requests:list' %}">Review your requests</a>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

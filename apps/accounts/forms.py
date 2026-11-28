@@ -2,6 +2,7 @@
 
 import logging
 
+from allauth.socialaccount.models import SocialAccount
 from django import forms
 from django.contrib.auth import authenticate
 from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm, SetPasswordForm
@@ -10,6 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.core.validators import validate_email
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.template import loader
 
 from apps.accounts.managers import UserManager
@@ -167,15 +169,28 @@ class AccountPasswordResetForm(PasswordResetForm):
         to_email,
         html_email_template_name=None,
     ):
+        message_count = 0
+        send_attempted = False
         try:
             subject = loader.render_to_string(subject_template_name, context)
             subject = "".join(subject.splitlines())
             body = loader.render_to_string(email_template_name, context)
             message = EmailMultiAlternatives(subject, body, from_email, [to_email])
+            message_count = 1
             if html_email_template_name is not None:
                 html_body = loader.render_to_string(html_email_template_name, context)
                 message.attach_alternative(html_body, "text/html")
-            return message.send(fail_silently=False)
+            send_attempted = True
+            sent_count = message.send(fail_silently=False)
+            logging.getLogger("bloodconnect.password_reset").info(
+                "Password reset email send completed",
+                extra={
+                    "event": "password_reset_delivery_result",
+                    "message_count": 1,
+                    "sent_count": sent_count,
+                },
+            )
+            return sent_count
         except Exception as error:
             # Keep the response enumeration-resistant and avoid logging the
             # recipient, reset URL, token, message body, or provider details.
@@ -184,18 +199,28 @@ class AccountPasswordResetForm(PasswordResetForm):
                 extra={
                     "event": "password_reset_delivery_failed",
                     "error_type": type(error).__name__,
+                    "sanitized_error": "Password reset email delivery failed.",
+                    "message_count": message_count,
+                    "send_attempted": send_attempted,
                 },
             )
             return None
 
     def get_users(self, email):
         normalized_email = UserManager.normalize_email_identifier(email)
+        google_identity = SocialAccount.objects.filter(
+            user_id=OuterRef("pk"),
+            provider="google",
+        )
         users = User.objects.filter(
             email=normalized_email,
             account_status=AccountStatus.ACTIVE,
             email_verified_at__isnull=False,
+        ).annotate(has_google_identity=Exists(google_identity))
+        return (
+            user for user in users
+            if user.has_usable_password() or user.has_google_identity
         )
-        return (user for user in users if user.has_usable_password())
 
 
 def normalize_verification_identifier(identifier: str) -> str:
@@ -285,6 +310,56 @@ class PhoneResetCodeForm(forms.Form):
             field.widget.attrs["class"] = "form-control"
         self.fields["code"].widget.attrs.update(
             {
+                "inputmode": "numeric",
+                "autocomplete": "one-time-code",
+                "pattern": "[0-9]{6}",
+                "autofocus": True,
+                "data-one-time-code": "",
+            }
+        )
+
+
+class SecondaryPhoneForm(forms.Form):
+    phone_e164 = forms.CharField(
+        max_length=24,
+        label="Phone number",
+        help_text=(
+            "Enter a Bangladesh mobile as 01XXXXXXXXX or +8801XXXXXXXXX. "
+            "Spaces, parentheses, periods and hyphens are allowed."
+        ),
+    )
+
+    def clean_phone_e164(self):
+        phone = UserManager.normalize_phone_identifier(self.cleaned_data["phone_e164"])
+        validate_phone_e164(phone)
+        return phone
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["phone_e164"].widget.attrs.update(
+            {
+                "class": "form-control",
+                "inputmode": "tel",
+                "autocomplete": "tel",
+                "placeholder": "+8801XXXXXXXXX",
+            }
+        )
+
+
+class SecondaryPhoneCodeForm(forms.Form):
+    code = forms.RegexField(
+        regex=r"^[0-9]{6}$",
+        max_length=6,
+        min_length=6,
+        label="Verification code",
+        error_messages={"invalid": "Enter the six-digit code."},
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["code"].widget.attrs.update(
+            {
+                "class": "form-control",
                 "inputmode": "numeric",
                 "autocomplete": "one-time-code",
                 "pattern": "[0-9]{6}",
