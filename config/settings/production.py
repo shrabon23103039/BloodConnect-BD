@@ -47,7 +47,13 @@ REDIS_URL = os.environ.get("REDIS_URL", "")
 if not REDIS_URL:
     raise ImproperlyConfigured("REDIS_URL must be set in production.")
 redis_database_url(REDIS_URL, 0, require_tls=True)
-CELERY_BROKER_URL = redis_database_url(REDIS_URL, 1, require_tls=True)
+CELERY_ENABLED = (
+    os.environ.get("BLOODCONNECT_CELERY_ENABLED", "true").strip().lower()
+    in {"1", "true", "yes"}
+)
+CELERY_BROKER_URL = (
+    redis_database_url(REDIS_URL, 1, require_tls=True) if CELERY_ENABLED else ""
+)
 NOTIFICATION_DELIVERY_MODE = "disabled"
 if DATABASES["default"]["OPTIONS"].get("sslmode") not in {"require", "verify-ca", "verify-full"}:
     raise ImproperlyConfigured("Production DATABASE_URL must require PostgreSQL TLS with sslmode.")

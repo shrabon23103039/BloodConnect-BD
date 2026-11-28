@@ -525,6 +525,15 @@ class ThrottledPasswordResetView(auth_views.PasswordResetView):
     def dispatch(self, request, *args, **kwargs):
         return super().dispatch(request, *args, **kwargs)
 
+    def form_valid(self, form):
+        if settings.EMAIL_BACKEND == "django.core.mail.backends.dummy.EmailBackend":
+            form.add_error(
+                None,
+                "Email delivery is not configured in this environment. Password reset emails cannot be sent right now.",
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=503)
+        return super().form_valid(form)
+
 
 class SecurePasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     """Rotate the anonymous session before granting reset-token authority."""

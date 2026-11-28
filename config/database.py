@@ -4,8 +4,9 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
-_ALLOWED_QUERY_OPTIONS = {"application_name", "connect_timeout", "sslmode"}
+_ALLOWED_QUERY_OPTIONS = {"application_name", "channel_binding", "connect_timeout", "sslmode"}
 _ALLOWED_SSL_MODES = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+_ALLOWED_CHANNEL_BINDING = {"disable", "prefer", "require"}
 
 
 def database_config_from_url(database_url: str) -> dict[str, dict[str, object]]:
@@ -35,6 +36,8 @@ def database_config_from_url(database_url: str) -> dict[str, dict[str, object]]:
         if set(options) - _ALLOWED_QUERY_OPTIONS:
             raise ValueError
         if "sslmode" in options and options["sslmode"] not in _ALLOWED_SSL_MODES:
+            raise ValueError
+        if "channel_binding" in options and options["channel_binding"] not in _ALLOWED_CHANNEL_BINDING:
             raise ValueError
         if "connect_timeout" in options and (
             not options["connect_timeout"].isdigit() or int(options["connect_timeout"]) < 1

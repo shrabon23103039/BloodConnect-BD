@@ -2,6 +2,7 @@ import os
 import subprocess
 import sys
 
+import pytest
 from django.conf import settings
 
 
@@ -419,3 +420,170 @@ def test_redis_database_urls_validate_and_separate_consumers():
 def test_test_profile_uses_isolated_database():
     assert settings.DATABASES["default"]["ENGINE"] == "django.db.backends.sqlite3"
     assert settings.DATABASES["default"]["NAME"].startswith("file:memorydb_default")
+
+
+def test_free_staging_profile_allows_missing_smtp_and_disables_celery():
+    environment = os.environ.copy()
+    for name in (
+        "EMAIL_HOST",
+        "EMAIL_HOST_USER",
+        "EMAIL_HOST_PASSWORD",
+        "DEFAULT_FROM_EMAIL",
+    ):
+        environment.pop(name, None)
+    environment.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.free_staging",
+            "DJANGO_SECRET_KEY": "synthetic-test-only-secret-value",
+            "DJANGO_ALLOWED_HOSTS": "bloodconnect-free.onrender.com",
+            "DJANGO_CSRF_TRUSTED_ORIGINS": "https://bloodconnect-free.onrender.com",
+            "DATABASE_URL": "postgresql://test:test@ep-pooler.example.neon.tech:5432/neondb?sslmode=require&channel_binding=require",
+            "REDIS_URL": "rediss://default:token@upstash.example.test:6379",
+            "DATABASE_SSLMODE": "require",
+        }
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "assert settings.DEBUG is False; "
+            "assert settings.ALLOW_MOCK_VERIFICATION is False; "
+            "assert settings.SECURE_SSL_REDIRECT is True; "
+            "assert settings.SESSION_COOKIE_SECURE is True; "
+            "assert settings.CSRF_COOKIE_SECURE is True; "
+            "assert settings.CACHES['default']['LOCATION'].startswith('rediss://'); "
+            "assert settings.CELERY_BROKER_URL == ''; "
+            "assert settings.EMAIL_BACKEND == 'django.core.mail.backends.dummy.EmailBackend'; "
+            "assert settings.DATABASES['default']['OPTIONS']['channel_binding'] == 'require'",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_production_profile_allows_disabling_celery_for_free_tier():
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.production",
+            "DJANGO_SECRET_KEY": "synthetic-test-only-secret-value",
+            "DJANGO_ALLOWED_HOSTS": "bloodconnect-free.onrender.com",
+            "DJANGO_CSRF_TRUSTED_ORIGINS": "https://bloodconnect-free.onrender.com",
+            "DATABASE_URL": "postgresql://test:test@ep-pooler.example.neon.tech:5432/neondb?sslmode=require&channel_binding=require",
+            "EMAIL_HOST": "smtp.example.test",
+            "EMAIL_HOST_USER": "synthetic-user",
+            "EMAIL_HOST_PASSWORD": "synthetic-password",
+            "DEFAULT_FROM_EMAIL": "verification@example.test",
+            "EMAIL_USE_TLS": "true",
+            "REDIS_URL": "rediss://default:token@upstash.example.test:6379",
+            "DATABASE_SSLMODE": "require",
+            "BLOODCONNECT_PROCESS_ROLE": "web",
+            "BLOODCONNECT_CELERY_ENABLED": "false",
+        }
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "assert settings.DEBUG is False; "
+            "assert settings.ALLOW_MOCK_VERIFICATION is False; "
+            "assert settings.CACHES['default']['LOCATION'].startswith('rediss://'); "
+            "assert settings.CELERY_BROKER_URL == ''; "
+            "assert settings.DATABASES['default']['OPTIONS']['channel_binding'] == 'require'",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_database_url_accepts_neon_channel_binding_and_rejects_invalid():
+    import pytest
+    from django.core.exceptions import ImproperlyConfigured
+
+    from config.database import database_config_from_url
+
+    parsed = database_config_from_url(
+        "postgresql://test:test@ep-example.neon.tech:5432/neondb?sslmode=require&channel_binding=require"
+    )
+    assert parsed["default"]["OPTIONS"]["sslmode"] == "require"
+    assert parsed["default"]["OPTIONS"]["channel_binding"] == "require"
+
+    with pytest.raises(ImproperlyConfigured, match="valid PostgreSQL URL"):
+        database_config_from_url(
+            "postgresql://test:test@ep-example.neon.tech:5432/neondb?sslmode=require&channel_binding=bogus"
+        )
+
+
+@pytest.mark.django_db
+def test_in_app_notification_persists_when_celery_disabled_and_dummy_email_fails_closed(
+    client,
+):
+    from unittest.mock import patch
+    from django.contrib.auth import get_user_model
+    from django.test import override_settings
+    from django.urls import reverse
+    from apps.accounts.models import AccountStatus
+    from apps.notifications.models import Notification, NotificationChannel, NotificationType
+    from apps.notifications.services import notify_contact_event
+
+    user = get_user_model().objects.create_user(
+        email="free-staging-check@example.test",
+        password="Synthetic-Free-Staging!947",
+        display_name="Free Staging Check",
+    )
+    user.account_status = AccountStatus.ACTIVE
+    user.save(update_fields=["account_status", "updated_at"])
+
+    with (
+        override_settings(CELERY_BROKER_URL="", NOTIFICATION_DELIVERY_MODE="disabled"),
+        patch("apps.notifications.tasks.process_notification.apply_async") as apply_async_mock,
+    ):
+        notification = notify_contact_event(
+            recipient=user,
+            notification_type=NotificationType.CONTACT_REQUEST_RECEIVED,
+            contact_request_id="00000000-0000-0000-0000-000000000001",
+        )
+        apply_async_mock.assert_not_called()
+        assert Notification.objects.filter(
+            pk=notification.pk,
+            recipient=user,
+            channel=NotificationChannel.IN_APP,
+        ).exists()
+
+    with override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.dummy.EmailBackend",
+        DEFAULT_FROM_EMAIL="",
+        ALLOW_MOCK_VERIFICATION=False,
+    ):
+        reg_resp = client.post(
+            reverse("accounts:register"),
+            {
+                "display_name": "Unavailable Test",
+                "identifier_type": "email",
+                "email": "unavailable-test@example.test",
+                "password1": "Synthetic-Free-Staging!947",
+                "password2": "Synthetic-Free-Staging!947",
+                "accept_terms": "on",
+                "accept_privacy": "on",
+            },
+        )
+        assert reg_resp.status_code == 503
+
+        reset_resp = client.post(
+            reverse("accounts:password_reset"),
+            {"email": "free-staging-check@example.test"},
+        )
+        assert reset_resp.status_code == 503
+        assert b"Email delivery is not configured in this environment" in reset_resp.content
