@@ -96,13 +96,7 @@ def not_found(request, exception=None):
 
 
 def server_error(request):
-    return _render_system_error(
-        request,
-        500,
-        page_title="Unexpected error",
-        heading="Something went wrong",
-        copy="Please try again. No account or private record information was included in this message.",
-    )
+    return render(request, "pages/500.html", status=500)
 
 
 @require_GET

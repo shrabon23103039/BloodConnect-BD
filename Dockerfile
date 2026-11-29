@@ -10,7 +10,8 @@ COPY requirements/base.lock /tmp/base.lock
 RUN python -m pip install --no-cache-dir --require-hashes -r /tmp/base.lock
 
 COPY . /app
-RUN groupadd --system app \
+RUN DJANGO_SETTINGS_MODULE=config.settings.base python manage.py collectstatic --noinput \
+    && groupadd --system app \
     && useradd --system --gid app --home-dir /app app \
     && chown -R app:app /app
 

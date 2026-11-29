@@ -587,3 +587,55 @@ def test_in_app_notification_persists_when_celery_disabled_and_dummy_email_fails
         )
         assert reset_resp.status_code == 503
         assert b"Email delivery is not configured in this environment" in reset_resp.content
+
+
+def test_collectstatic_manifest_includes_bootstrap_css(tmp_path):
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.base",
+            "DJANGO_SECRET_KEY": "synthetic-collectstatic-check",
+        }
+    )
+    script = (
+        "import json, django; "
+        "django.setup(); "
+        "from django.conf import settings; "
+        "from django.core.management import call_command; "
+        "from django.contrib.staticfiles.storage import staticfiles_storage; "
+        f"settings.STATIC_ROOT = r'{tmp_path}'; "
+        "call_command('collectstatic', '--noinput', verbosity=0); "
+        f"manifest = json.load(open(r'{tmp_path}/staticfiles.json')); "
+        "assert 'vendor/bootstrap/bootstrap.min.css' in manifest['paths']; "
+        "resolved = staticfiles_storage.url('vendor/bootstrap/bootstrap.min.css'); "
+        "assert 'bootstrap.min.' in resolved"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_server_error_template_renders_without_static_manifest(rf, tmp_path):
+    from django.test import override_settings
+    from config.views import server_error
+
+    request = rf.get("/boom/")
+    with override_settings(
+        STATIC_ROOT=str(tmp_path / "missing_staticfiles"),
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+            "staticfiles": {
+                "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+            },
+        },
+    ):
+        response = server_error(request)
+
+    assert response.status_code == 500
+    assert b"Something went wrong" in response.content
+    assert b"/static/" not in response.content
