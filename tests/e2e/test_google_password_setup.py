@@ -29,7 +29,10 @@ def _password_field_appearance(page, field_id):
           const labelStyle = getComputedStyle(label);
           const formStyle = getComputedStyle(input.closest('form'));
           const invalidStyle = () => {
+            const previousTransition = input.style.transition;
+            input.style.transition = 'none';
             input.setAttribute('aria-invalid', 'true');
+            void input.offsetWidth;
             const style = getComputedStyle(input);
             const state = {
               borderColor: style.borderColor,
@@ -37,6 +40,8 @@ def _password_field_appearance(page, field_id):
               outline: style.outline,
             };
             input.removeAttribute('aria-invalid');
+            void input.offsetWidth;
+            input.style.transition = previousTransition;
             return state;
           };
           return {
@@ -108,12 +113,16 @@ def _keyboard_focus_appearance(page, field_id):
     page.keyboard.press("Shift+Tab")
     page.wait_for_timeout(300)
     input_state = input_locator.evaluate(
-        """input => ({
-          focused: input.matches(':focus-visible'),
-          borderColor: getComputedStyle(input).borderColor,
-          boxShadow: getComputedStyle(input).boxShadow,
-          outline: getComputedStyle(input).outline,
-        })"""
+        """input => {
+          input.getAnimations().forEach(animation => animation.finish());
+          const style = getComputedStyle(input);
+          return {
+            focused: input.matches(':focus-visible'),
+            borderColor: style.borderColor,
+            boxShadow: style.boxShadow,
+            outline: style.outline,
+          };
+        }"""
     )
     toggle_locator.hover()
     hover_state = toggle_locator.evaluate(
@@ -423,6 +432,7 @@ def test_google_only_account_sets_local_password_from_email_reset(live_server):
         assert confirmation_input.get_attribute("aria-invalid") == "true"
         reset_invalid_style = confirmation_input.evaluate(
             """input => {
+              input.getAnimations().forEach(animation => animation.finish());
               const style = getComputedStyle(input);
               return {
                 borderColor: style.borderColor,
