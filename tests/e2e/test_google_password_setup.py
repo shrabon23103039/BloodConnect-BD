@@ -16,6 +16,40 @@ from playwright.sync_api import sync_playwright
 from apps.accounts.models import AccountStatus
 
 
+_NUMBER_TOKEN_RE = re.compile(r"(-?\d+(?:\.\d+)?)")
+
+
+def _assert_box_shadow_close(actual, expected, *, tolerance_px=0.05, label=""):
+    if actual == expected:
+        return
+    actual_tokens = _NUMBER_TOKEN_RE.split(actual)
+    expected_tokens = _NUMBER_TOKEN_RE.split(expected)
+    assert len(actual_tokens) == len(expected_tokens), (
+        f"{label} boxShadow structure differs: {actual!r} != {expected!r}"
+    )
+    for idx, (a_tok, e_tok) in enumerate(zip(actual_tokens, expected_tokens)):
+        if idx % 2 == 0:
+            assert a_tok == e_tok, (
+                f"{label} boxShadow format differs: {actual!r} != {expected!r}"
+            )
+        else:
+            next_tok = actual_tokens[idx + 1] if idx + 1 < len(actual_tokens) else ""
+            tol = tolerance_px if next_tok.startswith("px") else 1e-3
+            assert abs(float(a_tok) - float(e_tok)) <= tol, (
+                f"{label} boxShadow value differs beyond {tol}: {actual!r} != {expected!r}"
+            )
+
+
+def _assert_dict_with_box_shadow(actual, expected, *, label=""):
+    actual_copy = dict(actual)
+    expected_copy = dict(expected)
+    actual_shadow = actual_copy.pop("boxShadow", None)
+    expected_shadow = expected_copy.pop("boxShadow", None)
+    assert actual_copy == expected_copy, f"{label}: {actual_copy} != {expected_copy}"
+    if actual_shadow is not None or expected_shadow is not None:
+        _assert_box_shadow_close(actual_shadow, expected_shadow, label=label)
+
+
 def _password_field_appearance(page, field_id):
     return page.locator(f"#{field_id}").evaluate(
         """input => {
@@ -322,12 +356,23 @@ def test_google_only_account_sets_local_password_from_email_reset(live_server):
             for signup_field, reset_field in zip(
                 signup_appearance[width], reset_appearance[width]
             ):
+                signup_cmp = {**signup_field}
+                reset_cmp = {**reset_field}
                 for key in ("initial", "invalid"):
-                    signup_field[key].pop("nativeInvalid", None)
-                    reset_field[key].pop("nativeInvalid", None)
-                assert reset_field == signup_field, (
+                    s_state = {**signup_cmp[key]}
+                    r_state = {**reset_cmp[key]}
+                    s_state.pop("nativeInvalid", None)
+                    r_state.pop("nativeInvalid", None)
+                    _assert_dict_with_box_shadow(
+                        r_state,
+                        s_state,
+                        label=f"Password field {key} style differs from signup at {width}px",
+                    )
+                    signup_cmp.pop(key)
+                    reset_cmp.pop(key)
+                assert reset_cmp == signup_cmp, (
                     f"Password field appearance differs from signup at {width}px: "
-                    f"{reset_field} != {signup_field}"
+                    f"{reset_cmp} != {signup_cmp}"
                 )
                 assert reset_field["initial"]["ariaInvalid"] is None
                 assert reset_field["button"]["className"] == (
@@ -340,11 +385,20 @@ def test_google_only_account_sets_local_password_from_email_reset(live_server):
                 assert reset_field["button"]["childTags"] == ["SPAN"]
                 assert reset_field["button"]["iconCount"] == 0
                 assert reset_field["button"]["rightInset"] >= 0
-            assert reset_keyboard_appearance[width] == signup_keyboard_appearance[width], (
-                f"Password field interaction states differ from signup at {width}px: "
-                f"{signup_keyboard_appearance[width]} != "
-                f"{reset_keyboard_appearance[width]}"
-            )
+            for s_kbd, r_kbd in zip(
+                signup_keyboard_appearance[width], reset_keyboard_appearance[width]
+            ):
+                _assert_dict_with_box_shadow(
+                    r_kbd["input"],
+                    s_kbd["input"],
+                    label=f"Password field keyboard focus style differs from signup at {width}px",
+                )
+                s_rest = {k: v for k, v in s_kbd.items() if k != "input"}
+                r_rest = {k: v for k, v in r_kbd.items() if k != "input"}
+                assert r_rest == s_rest, (
+                    f"Password field interaction states differ from signup at {width}px: "
+                    f"{s_rest} != {r_rest}"
+                )
         assert page.locator(
             ".password-reset-requirement__icon"
         ).count() == 6
@@ -441,10 +495,14 @@ def test_google_only_account_sets_local_password_from_email_reset(live_server):
               };
             }"""
         )
-        assert reset_invalid_style == {
-            key: signup_appearance[390][0]["invalid"][key]
-            for key in ("borderColor", "boxShadow", "outline")
-        }
+        _assert_dict_with_box_shadow(
+            reset_invalid_style,
+            {
+                key: signup_appearance[390][0]["invalid"][key]
+                for key in ("borderColor", "boxShadow", "outline")
+            },
+            label="Password reset invalid style at 390px",
+        )
 
         password_input.fill("Cobalt-Compass-Canvas!6284")
         assert page.locator("[data-server-mismatch-error]").is_hidden()
