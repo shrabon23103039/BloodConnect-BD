@@ -78,7 +78,17 @@ if not DATABASE_URL:
     raise ImproperlyConfigured("Set DATABASE_URL to the local PostgreSQL service before running Django.")
 DATABASES = database_config_from_url(DATABASE_URL)
 _email_backend_override = os.environ.get("EMAIL_BACKEND", "").strip()
-if _email_backend_override:
+if EMAIL_PROVIDER == "brevo_api":  # noqa: F405
+    if not BREVO_API_KEY or not DEFAULT_FROM_EMAIL:  # noqa: F405
+        raise ImproperlyConfigured(
+            "BREVO_API_KEY and DEFAULT_FROM_EMAIL must be set when EMAIL_PROVIDER=brevo_api."
+        )
+    EMAIL_BACKEND = "apps.accounts.email_backends.BrevoAPIEmailBackend"
+elif EMAIL_PROVIDER == "smtp":  # noqa: F405
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+elif EMAIL_PROVIDER:  # noqa: F405
+    raise ImproperlyConfigured("EMAIL_PROVIDER must be empty, 'smtp', or 'brevo_api'.")
+elif _email_backend_override:
     EMAIL_BACKEND = _email_backend_override
 elif all((EMAIL_HOST, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD, DEFAULT_FROM_EMAIL)):
     # Supplying the full SMTP configuration opts local development into real mail.

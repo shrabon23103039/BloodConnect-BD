@@ -14,6 +14,12 @@ DEBUG = False
 ALLOWED_HOSTS: list[str] = []
 ALLOW_MOCK_VERIFICATION = False
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "").strip().lower()
+BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+BREVO_API_URL = (
+    os.environ.get("BREVO_API_URL", "https://api.brevo.com/v3/smtp/email").strip()
+    or "https://api.brevo.com/v3/smtp/email"
+)
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT") or "587")
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")

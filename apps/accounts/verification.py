@@ -137,6 +137,8 @@ mock_verification_provider = MockVerificationProvider()
 def get_verification_provider(channel: str | None = None) -> VerificationProvider:
     email_backend = settings.EMAIL_BACKEND
     smtp_backend = "django.core.mail.backends.smtp.EmailBackend"
+    brevo_backend = "apps.accounts.email_backends.BrevoAPIEmailBackend"
+    dummy_backend = "django.core.mail.backends.dummy.EmailBackend"
     if channel == VerificationChannel.EMAIL and email_backend == smtp_backend:
         if (
             not settings.EMAIL_HOST
@@ -149,6 +151,20 @@ def get_verification_provider(channel: str | None = None) -> VerificationProvide
         ):
             raise VerificationUnavailable("SMTP verification is not configured securely.")
         return DjangoEmailVerificationProvider()
+    if channel == VerificationChannel.EMAIL and email_backend == brevo_backend:
+        if (
+            not getattr(settings, "BREVO_API_KEY", "").strip()
+            or not getattr(settings, "DEFAULT_FROM_EMAIL", "").strip()
+            or not getattr(settings, "BREVO_API_URL", "https://api.brevo.com/v3/smtp/email")
+            .strip()
+            .startswith("https://")
+        ):
+            raise VerificationUnavailable("Brevo API verification is not configured securely.")
+        return DjangoEmailVerificationProvider()
+    if channel == VerificationChannel.EMAIL and email_backend == dummy_backend:
+        if settings.ALLOW_MOCK_VERIFICATION:
+            return mock_verification_provider
+        raise VerificationUnavailable("No authorized verification provider is configured.")
     if channel == VerificationChannel.EMAIL and settings.DEFAULT_FROM_EMAIL:
         return DjangoEmailVerificationProvider()
     if settings.ALLOW_MOCK_VERIFICATION:

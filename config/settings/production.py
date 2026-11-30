@@ -62,18 +62,29 @@ PROCESS_ROLE = os.environ.get("BLOODCONNECT_PROCESS_ROLE", "web").strip().lower(
 if PROCESS_ROLE not in {"web", "worker", "scheduler"}:
     raise RuntimeError("BLOODCONNECT_PROCESS_ROLE must be web, worker or scheduler.")
 if PROCESS_ROLE == "web":
-    if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
-        raise ImproperlyConfigured(
-            "EMAIL_HOST, EMAIL_HOST_USER and EMAIL_HOST_PASSWORD must be set for the web service."
-        )
-    if not DEFAULT_FROM_EMAIL:
-        raise ImproperlyConfigured(
-            "DEFAULT_FROM_EMAIL must be set to an authorized sender for the web service."
-        )
-    if EMAIL_USE_TLS and EMAIL_USE_SSL:
-        raise ImproperlyConfigured("Configure SMTP with TLS or SSL, not both.")
-    if not EMAIL_USE_TLS and not EMAIL_USE_SSL:
-        raise ImproperlyConfigured("Production SMTP must use TLS or SSL.")
+    if EMAIL_PROVIDER not in {"", "smtp", "brevo_api"}:  # noqa: F405
+        raise ImproperlyConfigured("EMAIL_PROVIDER must be empty, 'smtp', or 'brevo_api'.")
+    if EMAIL_PROVIDER == "brevo_api":  # noqa: F405
+        if not BREVO_API_KEY or not DEFAULT_FROM_EMAIL:  # noqa: F405
+            raise ImproperlyConfigured(
+                "BREVO_API_KEY and DEFAULT_FROM_EMAIL must be set when EMAIL_PROVIDER=brevo_api."
+            )
+        if not BREVO_API_URL.startswith("https://"):  # noqa: F405
+            raise ImproperlyConfigured("BREVO_API_URL must use HTTPS.")
+        EMAIL_BACKEND = "apps.accounts.email_backends.BrevoAPIEmailBackend"
+    else:
+        if not EMAIL_HOST or not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD:
+            raise ImproperlyConfigured(
+                "EMAIL_HOST, EMAIL_HOST_USER and EMAIL_HOST_PASSWORD must be set for the web service."
+            )
+        if not DEFAULT_FROM_EMAIL:
+            raise ImproperlyConfigured(
+                "DEFAULT_FROM_EMAIL must be set to an authorized sender for the web service."
+            )
+        if EMAIL_USE_TLS and EMAIL_USE_SSL:
+            raise ImproperlyConfigured("Configure SMTP with TLS or SSL, not both.")
+        if not EMAIL_USE_TLS and not EMAIL_USE_SSL:
+            raise ImproperlyConfigured("Production SMTP must use TLS or SSL.")
 
 SECURE_SSL_REDIRECT = True
 SESSION_COOKIE_SECURE = True

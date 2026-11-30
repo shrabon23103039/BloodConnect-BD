@@ -56,18 +56,31 @@ CELERY_BROKER_URL = ""
 NOTIFICATION_DELIVERY_MODE = "disabled"
 ALLOW_MOCK_VERIFICATION = False
 
-# Email behavior: if SMTP is configured, validate it strictly; if SMTP is
-# unavailable in free staging, boot safely with DummyBackend and no mock OTP.
-if EMAIL_HOST:  # noqa: F405
-    if not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD or not DEFAULT_FROM_EMAIL:  # noqa: F405
+# Email behavior: allow explicit Brevo HTTPS API or SMTP, otherwise boot safely
+# with DummyBackend and no mock OTP when outbound email is unconfigured.
+if EMAIL_PROVIDER not in {"", "smtp", "brevo_api"}:  # noqa: F405
+    raise ImproperlyConfigured("EMAIL_PROVIDER must be empty, 'smtp', or 'brevo_api'.")
+if EMAIL_PROVIDER == "brevo_api":  # noqa: F405
+    if not BREVO_API_KEY or not DEFAULT_FROM_EMAIL:  # noqa: F405
         raise ImproperlyConfigured(
-            "EMAIL_HOST_USER, EMAIL_HOST_PASSWORD and DEFAULT_FROM_EMAIL must be set when EMAIL_HOST is configured."
+            "BREVO_API_KEY and DEFAULT_FROM_EMAIL must be set when EMAIL_PROVIDER=brevo_api."
         )
-    if EMAIL_USE_TLS == EMAIL_USE_SSL:  # noqa: F405
-        raise ImproperlyConfigured("Configure SMTP with TLS or SSL, not both.")
+    if not BREVO_API_URL.startswith("https://"):  # noqa: F405
+        raise ImproperlyConfigured("BREVO_API_URL must use HTTPS.")
+    EMAIL_BACKEND = "apps.accounts.email_backends.BrevoAPIEmailBackend"
 else:
-    EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
-    DEFAULT_FROM_EMAIL = ""
+    if EMAIL_PROVIDER == "smtp" and not EMAIL_HOST:  # noqa: F405
+        raise ImproperlyConfigured("EMAIL_HOST must be set when EMAIL_PROVIDER=smtp.")
+    if EMAIL_HOST:  # noqa: F405
+        if not EMAIL_HOST_USER or not EMAIL_HOST_PASSWORD or not DEFAULT_FROM_EMAIL:  # noqa: F405
+            raise ImproperlyConfigured(
+                "EMAIL_HOST_USER, EMAIL_HOST_PASSWORD and DEFAULT_FROM_EMAIL must be set when EMAIL_HOST is configured."
+            )
+        if EMAIL_USE_TLS == EMAIL_USE_SSL:  # noqa: F405
+            raise ImproperlyConfigured("Configure SMTP with TLS or SSL, not both.")
+    else:
+        EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
+        DEFAULT_FROM_EMAIL = ""
 
 SECURE_SSL_REDIRECT = True
 SESSION_COOKIE_SECURE = True

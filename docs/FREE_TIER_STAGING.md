@@ -40,7 +40,7 @@
 - **In-app notifications preserved:** `notify_contact_event` and `notify_new_connection_message` persist `Notification` rows synchronously in PostgreSQL, so `/app/notifications/` and unread badge counts work immediately without a worker.
 - **No orphaned Redis tasks:** `_enqueue_after_commit` skips queueing when `CELERY_BROKER_URL` is empty, preventing unconsumed tasks from piling up in Upstash Redis.
 - **Periodic/external delivery limitations:** Periodic Beat tasks (`redrive_pending_notifications`) do not run automatically, and `NOTIFICATION_DELIVERY_MODE = "disabled"`.
-- **Email when SMTP is unavailable:** If `EMAIL_HOST` is unset, `config.settings.free_staging` boots with `DummyBackend` and `ALLOW_MOCK_VERIFICATION = False` (no mock OTP), so email verification/reset fail closed with `VerificationUnavailable`. When SMTP is configured, TLS/SSL and `DEFAULT_FROM_EMAIL` are strictly validated.
+- **Email on Render Free (HTTPS API vs blocked SMTP):** Render Free blocks outbound SMTP ports (25, 465, 587). Set `EMAIL_PROVIDER=brevo_api` with `BREVO_API_KEY` and `DEFAULT_FROM_EMAIL` to send verification and password-reset emails over HTTPS (port 443) via the Brevo v3 transactional email API. If neither `EMAIL_PROVIDER=brevo_api` nor `EMAIL_HOST` is configured, `config.settings.free_staging` boots with `DummyBackend` and `ALLOW_MOCK_VERIFICATION = False` (no mock OTP), so email verification/reset fail closed. If `EMAIL_PROVIDER=brevo_api` is set without `BREVO_API_KEY` or `DEFAULT_FROM_EMAIL`, startup fails closed (`ImproperlyConfigured`) and never falls back to `DummyBackend`.
 - **No live SMS provider:** Phone-only registration, phone password reset, and inline secondary phone OTP remain unavailable in staging.
 - **Google Maps / Places:** Disabled when `DEBUG=False`; area search falls back gracefully.
 
@@ -57,7 +57,8 @@ Set in Render (`render-free.yaml`), never in Git:
 - `DJANGO_CSRF_TRUSTED_ORIGINS` (`https://` origin(s), comma-separated)
 - `DATABASE_URL` (Neon pooled `postgresql://...?sslmode=require` URL)
 - `REDIS_URL` (Upstash `rediss://...` TLS URL)
-- Optional SMTP: `EMAIL_HOST`, `EMAIL_PORT=587`, `EMAIL_USE_TLS=true`, `EMAIL_USE_SSL=false`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`
+- Optional Brevo HTTPS API (recommended for Render Free): `EMAIL_PROVIDER=brevo_api`, `BREVO_API_KEY`, `DEFAULT_FROM_EMAIL`
+- Optional SMTP (blocked on Render Free): `EMAIL_HOST`, `EMAIL_PORT=587`, `EMAIL_USE_TLS=true`, `EMAIL_USE_SSL=false`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`
 - Optional Google OAuth: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`
 
 ---
