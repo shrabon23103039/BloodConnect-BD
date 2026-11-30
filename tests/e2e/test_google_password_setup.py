@@ -55,6 +55,14 @@ def _password_field_appearance(page, field_id):
         """input => {
           const button = input.parentElement.querySelector('[data-password-toggle]');
           const label = document.querySelector(`label[for="${input.id}"]`);
+          [input, button, label].forEach(el => {
+            if (!el) return;
+            el.getAnimations().forEach(animation => {
+              try {
+                animation.finish();
+              } catch (_) {}
+            });
+          });
           const inputRect = input.getBoundingClientRect();
           const buttonRect = button.getBoundingClientRect();
           const labelRect = label.getBoundingClientRect();
@@ -148,7 +156,11 @@ def _keyboard_focus_appearance(page, field_id):
     page.wait_for_timeout(300)
     input_state = input_locator.evaluate(
         """input => {
-          input.getAnimations().forEach(animation => animation.finish());
+          input.getAnimations().forEach(animation => {
+            try {
+              animation.finish();
+            } catch (_) {}
+          });
           const style = getComputedStyle(input);
           return {
             focused: input.matches(':focus-visible'),
@@ -302,7 +314,11 @@ def test_google_only_account_sets_local_password_from_email_reset(live_server):
                 _keyboard_focus_appearance(page, field_id)
                 for field_id in ("id_password1", "id_password2")
             ]
-            page.evaluate("document.activeElement.blur()")
+            page.evaluate(
+                "document.activeElement.blur(); "
+                "document.querySelectorAll('.form-control, .registration-password__toggle')"
+                ".forEach(el => el.getAnimations().forEach(a => { try { a.finish(); } catch (_) {} }));"
+            )
             signup_control_images[width] = page.locator(
                 ".registration-password__control"
             ).first.screenshot()
@@ -331,7 +347,11 @@ def test_google_only_account_sets_local_password_from_email_reset(live_server):
                 _keyboard_focus_appearance(page, field_id)
                 for field_id in ("id_new_password1", "id_new_password2")
             ]
-            page.evaluate("document.activeElement.blur()")
+            page.evaluate(
+                "document.activeElement.blur(); "
+                "document.querySelectorAll('.form-control, .registration-password__toggle')"
+                ".forEach(el => el.getAnimations().forEach(a => { try { a.finish(); } catch (_) {} }));"
+            )
             reset_control_image = page.locator(
                 ".registration-password__control"
             ).first.screenshot()
