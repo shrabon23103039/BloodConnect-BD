@@ -123,6 +123,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Reactivate matching inactive rows after current-source review.",
         )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="Validate and simulate the import inside a rolled-back transaction.",
+        )
 
     def handle(self, *args, **options):
         file_path = options["file"]
@@ -246,9 +251,13 @@ class Command(BaseCommand):
                         updated += 1
                 by_path[item["path"]] = location
 
+            if options["dry_run"]:
+                transaction.set_rollback(True)
+
+        prefix = "Dry-run: validated" if options["dry_run"] else "Loaded"
         self.stdout.write(
             self.style.SUCCESS(
-                f"Loaded {len(records)} reviewed location rows from {source['name']} ({source['version']}): "
+                f"{prefix} {len(records)} reviewed location rows from {source['name']} ({source['version']}): "
                 f"{created} created, {updated} updated, {unchanged} unchanged. "
                 f"Snapshot SHA-256: {sha256(raw_document).hexdigest()}"
             )

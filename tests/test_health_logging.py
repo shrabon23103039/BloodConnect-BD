@@ -92,6 +92,100 @@ class HealthEndpointTests(TestCase):
         self.assertNotContains(response, "redis://", status_code=503)
         self.assertNotContains(response, "private-secret", status_code=503)
 
+    def test_database_status_ok_on_healthy_migrated_database(self):
+        self.assertEqual(_database_status(), "ok")
+
+    def test_readiness_returns_503_when_django_migrations_table_missing(self):
+        fake_connection = MagicMock()
+        fake_cursor = fake_connection.cursor.return_value.__enter__.return_value
+        fake_cursor.fetchone.return_value = (1,)
+        fake_connection.introspection.table_names.return_value = [
+            "django_session",
+            "accounts_user",
+            "donors_donorprofile",
+            "locations_location",
+        ]
+
+        with (
+            patch("config.health.connections") as connection_handler,
+            patch("config.health._redis_status", return_value="ok"),
+        ):
+            connection_handler.__getitem__.return_value = fake_connection
+            response = self.client.get(reverse("health_ready"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"status": "not_ready", "dependencies": {"database": "unavailable", "redis": "ok"}},
+        )
+
+    def test_readiness_returns_503_when_django_migrations_empty(self):
+        fake_connection = MagicMock()
+        fake_cursor = fake_connection.cursor.return_value.__enter__.return_value
+        fake_cursor.fetchone.side_effect = [(1,), None]
+        fake_connection.introspection.table_names.return_value = [
+            "django_migrations",
+            "django_session",
+            "accounts_user",
+            "donors_donorprofile",
+            "locations_location",
+            "requests_bloodrequest",
+            "connections_contactrequest",
+            "connections_chatconversation",
+            "connections_chatmessage",
+            "notifications_notification",
+            "governance_consentrecord",
+        ]
+
+        with (
+            patch("config.health.connections") as connection_handler,
+            patch("config.health._redis_status", return_value="ok"),
+        ):
+            connection_handler.__getitem__.return_value = fake_connection
+            response = self.client.get(reverse("health_ready"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"status": "not_ready", "dependencies": {"database": "unavailable", "redis": "ok"}},
+        )
+
+    def test_readiness_returns_503_when_essential_app_table_missing(self):
+        fake_connection = MagicMock()
+        fake_cursor = fake_connection.cursor.return_value.__enter__.return_value
+        fake_cursor.fetchone.return_value = (1,)
+        fake_connection.introspection.table_names.return_value = [
+            "django_migrations",
+            "django_session",
+            "accounts_user",
+        ]
+
+        with (
+            patch("config.health.connections") as connection_handler,
+            patch("config.health._redis_status", return_value="ok"),
+        ):
+            connection_handler.__getitem__.return_value = fake_connection
+            response = self.client.get(reverse("health_ready"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"status": "not_ready", "dependencies": {"database": "unavailable", "redis": "ok"}},
+        )
+
+    def test_readiness_returns_503_when_redis_unavailable(self):
+        with (
+            patch("config.health._database_status", return_value="ok"),
+            patch("config.health._redis_status", return_value="unavailable"),
+        ):
+            response = self.client.get(reverse("health_ready"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {"status": "not_ready", "dependencies": {"database": "ok", "redis": "unavailable"}},
+        )
+
 
 class RequestLoggingTests(TestCase):
     def test_log_contains_only_allowlisted_request_metadata(self):

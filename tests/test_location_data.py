@@ -148,7 +148,7 @@ class LocationModelTests(TestCase):
 
 
 class LocationImportTests(TestCase):
-    def import_snapshot(self, document, *, reviewed=True, activate=False):
+    def import_snapshot(self, document, *, reviewed=True, activate=False, dry_run=False):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "locations.json"
             path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
@@ -157,6 +157,8 @@ class LocationImportTests(TestCase):
                 args.append("--reviewed")
             if activate:
                 args.append("--activate")
+            if dry_run:
+                args.append("--dry-run")
             call_command(*args)
 
     def test_import_is_provenance_labeled_and_idempotent(self):
@@ -273,6 +275,10 @@ class LocationImportTests(TestCase):
         del document["source"]["version"]
         with self.assertRaisesMessage(CommandError, "Source name, version"):
             self.import_snapshot(document)
+        self.assertFalse(Location.objects.exists())
+
+    def test_dry_run_validates_without_persisting_locations(self):
+        self.import_snapshot(snapshot(sample_records()), activate=True, dry_run=True)
         self.assertFalse(Location.objects.exists())
 
 

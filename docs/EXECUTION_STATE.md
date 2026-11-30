@@ -2,6 +2,14 @@
 
 # BloodConnect BD — Execution State
 
+## Staging Stabilization & Neon Migration Verification (2026-11-30)
+- Verified Neon PostgreSQL (`bloodconnect-bd-staging` / `bloodconnect-bd`, PostgreSQL 17.12): 57 applied migrations in `django_migrations`, 30 public tables, 0 pending migrations (`makemigrations --check --dry-run` clean), and expected indexes/constraints including irreversible `connections.0003_conversation_message`.
+- Verified live staging endpoints (`https://bloodconnect-bd-staging.onrender.com`): `/`, `/health/live/`, `/health/ready/`, `/accounts/login/`, `/accounts/register/`, `/accounts/password-reset/`, `/app/`, `/app/location-options/options/DISTRICT/`, `/api/v1/`, `/api/v1/schema/` return `200`, and `POST /accounts/google/login/` redirects (`302`) to Google OAuth with PKCE/state.
+- Updated `config/health.py` (`_database_status`) to verify essential Django/application tables (`django_migrations`, `django_session`, `accounts_user`, `donors_donorprofile`, `locations_location`, `requests_bloodrequest`, `connections_contactrequest`, `connections_chatconversation`, `connections_chatmessage`, `notifications_notification`, `governance_consentrecord`) and at least one applied `django_migrations` row before reporting `"ok"`. Added regression tests in `tests/test_health_logging.py`.
+- Added `--dry-run` support to `apps/locations/management/commands/load_locations.py` (rolled-back atomic validation) and `test_dry_run_validates_without_persisting_locations` in `tests/test_location_data.py`. Kept `locations_location` at `0` rows in Neon; candidate dataset `data/locations/bangladesh-admin-2026.09.json` remains inactive and BLOCKED pending official 2026 BBS/HDX hierarchy reconciliation.
+- Full verification passed: `384 passed, 1 skipped, 169 warnings, 51 subtests passed` (`pytest --ds=config.settings.test tests -q --tb=short -p no:cacheprovider`), `manage.py check --settings=config.settings.test`, `makemigrations --check --dry-run`, `bandit -q -r apps config`, `pip check`, and `git diff --check`.
+- See `docs/STABILIZATION_REPORT.md` for full details and remaining Render deployment/env/location blockers.
+
 ## P14-04 Requests workspace and Create form refinement (2026-11-24)
 - Added owner-scoped summary counts for My requests, Incoming and Outgoing on those workspace routes only. The existing list/contact querysets, state filters, routes, permissions and actions remain unchanged; no pagination was added because the views do not provide it.
 - Refined the existing workspace presentation so the Create request action sits with the tabs, all three summary cards/tabs show real counts, and the three pages share the same summary. Expanded synthetic Chromium coverage across all tabs, real synthetic request/contact records, pending/declined filtering, View/Manage/Create/Cancel and detail routes.

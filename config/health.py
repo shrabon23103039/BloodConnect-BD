@@ -9,11 +9,35 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
 
+_ESSENTIAL_TABLES = frozenset(
+    {
+        "django_migrations",
+        "django_session",
+        "accounts_user",
+        "donors_donorprofile",
+        "locations_location",
+        "requests_bloodrequest",
+        "connections_contactrequest",
+        "connections_chatconversation",
+        "connections_chatmessage",
+        "notifications_notification",
+        "governance_consentrecord",
+    }
+)
+
+
 def _database_status() -> str:
     try:
-        with connections["default"].cursor() as cursor:
+        conn = connections["default"]
+        with conn.cursor() as cursor:
             cursor.execute("SELECT 1")
             cursor.fetchone()
+            existing_tables = set(conn.introspection.table_names(cursor))
+            if not _ESSENTIAL_TABLES.issubset(existing_tables):
+                return "unavailable"
+            cursor.execute("SELECT 1 FROM django_migrations LIMIT 1")
+            if cursor.fetchone() is None:
+                return "unavailable"
     except (DatabaseError, OSError):
         return "unavailable"
     return "ok"
