@@ -10,12 +10,13 @@ from django.conf import settings
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
+from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.providers.google.views import oauth2_callback, oauth2_login
 from allauth.socialaccount.models import SocialAccount
 
@@ -586,7 +587,25 @@ def google_oauth_start(request):
     """Apply the account IP throttle before django-allauth starts OAuth."""
     if not settings.GOOGLE_OAUTH_ENABLED:
         return redirect("accounts:login")
-    return oauth2_login(request)
+    try:
+        return oauth2_login(request)
+    except (ImmediateHttpResponse, Http404, PermissionDenied):
+        raise
+    except Exception as error:
+        oauth_logger.error(
+            "Google OAuth start failed",
+            extra={
+                "event": "oauth_start_failed",
+                "request_id": getattr(request, "request_id", ""),
+                "error_type": type(error).__name__,
+            },
+        )
+        response_status = 503 if isinstance(error, (DatabaseError, OSError)) else 400
+        return render(
+            request,
+            "accounts/google_oauth_error.html",
+            status=response_status,
+        )
 
 
 @limited_by_ip(scope="google-oauth-callback", limit=20, window_seconds=60)

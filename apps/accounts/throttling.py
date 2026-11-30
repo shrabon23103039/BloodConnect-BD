@@ -3,11 +3,36 @@
 from functools import wraps
 import hmac
 from hashlib import sha256
+import logging
 
 from django.conf import settings
 from django.core.cache import cache
+from django.core.cache.backends.locmem import LocMemCache
 from django.http import HttpResponse, JsonResponse
 from django.utils.html import format_html
+
+try:
+    from redis.exceptions import RedisError
+except ImportError:  # pragma: no cover - optional if redis client is absent
+    RedisError = OSError
+
+_CACHE_ERRORS = (OSError, RedisError)
+_fallback_cache = LocMemCache(
+    "bloodconnect-throttle-fallback",
+    {"OPTIONS": {"MAX_ENTRIES": 10000}},
+)
+
+throttle_logger = logging.getLogger("bloodconnect.request")
+
+
+def _increment_counter(backend, cache_key: str, window_seconds: int) -> int:
+    if backend.add(cache_key, 1, timeout=window_seconds):
+        return 1
+    try:
+        return backend.incr(cache_key)
+    except ValueError:
+        backend.add(cache_key, 1, timeout=window_seconds)
+        return 1
 
 
 def limited_by_ip(
@@ -49,54 +74,66 @@ def limited_by_ip(
                     sha256,
                 ).hexdigest()
                 cache_key = f"accounts:throttle:{scope}:{digest}"
-                if not cache.add(cache_key, 1, timeout=effective_window):
-                    try:
-                        count = cache.incr(cache_key)
-                    except ValueError:
-                        cache.add(cache_key, 1, timeout=effective_window)
-                        count = 1
-                    if count > effective_limit:
-                        if api_response:
-                            request_id = getattr(
-                                getattr(request, "_request", request),
-                                "request_id",
-                                "",
-                            )
-                            response = JsonResponse(
-                                {
-                                    "error": {
-                                        "code": "RATE_LIMITED",
-                                        "message": "Too many requests. Please wait before trying again.",
-                                        "request_id": request_id,
-                                    }
-                                },
-                                status=429,
-                            )
-                            if include_retry_after:
-                                response["Retry-After"] = str(effective_window)
-                            return response
-                        if accessible_response:
-                            content = format_html(
-                                "<!doctype html><html lang='en'><head><title>"
-                                "Too many requests</title></head><body><main>"
-                                "<h1>Too many requests</h1>"
-                                "<p role=\"alert\">{}</p></main></body></html>",
-                                message,
-                            )
-                            response = HttpResponse(
-                                content,
-                                status=429,
-                                content_type="text/html; charset=utf-8",
-                            )
-                        else:
-                            response = HttpResponse(
-                                message,
-                                status=429,
-                                content_type="text/plain; charset=utf-8",
-                            )
+                try:
+                    count = _increment_counter(cache, cache_key, effective_window)
+                except _CACHE_ERRORS as error:
+                    request_id = getattr(
+                        getattr(request, "_request", request),
+                        "request_id",
+                        "",
+                    )
+                    throttle_logger.warning(
+                        "Throttle cache unavailable",
+                        extra={
+                            "event": "throttle_cache_unavailable",
+                            "request_id": request_id,
+                            "error_type": type(error).__name__,
+                        },
+                    )
+                    count = _increment_counter(_fallback_cache, cache_key, effective_window)
+
+                if count > effective_limit:
+                    if api_response:
+                        request_id = getattr(
+                            getattr(request, "_request", request),
+                            "request_id",
+                            "",
+                        )
+                        response = JsonResponse(
+                            {
+                                "error": {
+                                    "code": "RATE_LIMITED",
+                                    "message": "Too many requests. Please wait before trying again.",
+                                    "request_id": request_id,
+                                }
+                            },
+                            status=429,
+                        )
                         if include_retry_after:
                             response["Retry-After"] = str(effective_window)
                         return response
+                    if accessible_response:
+                        content = format_html(
+                            "<!doctype html><html lang='en'><head><title>"
+                            "Too many requests</title></head><body><main>"
+                            "<h1>Too many requests</h1>"
+                            "<p role=\"alert\">{}</p></main></body></html>",
+                            message,
+                        )
+                        response = HttpResponse(
+                            content,
+                            status=429,
+                            content_type="text/html; charset=utf-8",
+                        )
+                    else:
+                        response = HttpResponse(
+                            message,
+                            status=429,
+                            content_type="text/plain; charset=utf-8",
+                        )
+                    if include_retry_after:
+                        response["Retry-After"] = str(effective_window)
+                    return response
             return view_func(*args, **kwargs)
 
         return wrapped

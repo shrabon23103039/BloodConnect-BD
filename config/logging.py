@@ -2,17 +2,30 @@
 
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 _EVENTS = {
     "request_completed",
     "request_failed",
+    "oauth_start_failed",
     "oauth_callback_failed",
+    "google_verification_delivery_unavailable",
+    "throttle_cache_unavailable",
     "verification_delivery_failed",
     "password_reset_delivery_failed",
     "password_reset_delivery_result",
 }
+_ERROR_TYPE_EVENTS = {
+    "oauth_start_failed",
+    "oauth_callback_failed",
+    "google_verification_delivery_unavailable",
+    "throttle_cache_unavailable",
+    "verification_delivery_failed",
+    "password_reset_delivery_failed",
+}
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+_REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 class JsonFormatter(logging.Formatter):
@@ -24,18 +37,31 @@ class JsonFormatter(logging.Formatter):
         status_code = getattr(record, "status_code", 0)
         duration_ms = getattr(record, "duration_ms", 0)
         request_id = getattr(record, "request_id", "")
+        if not request_id:
+            record_request = getattr(record, "request", None)
+            request_id = getattr(record_request, "request_id", "")
         error_type = getattr(record, "error_type", "")
+        if not error_type and isinstance(record.exc_info, tuple) and record.exc_info[0] is not None:
+            error_type = getattr(record.exc_info[0], "__name__", "")
         sanitized_error = getattr(record, "sanitized_error", "")
         message_count = getattr(record, "message_count", None)
         sent_count = getattr(record, "sent_count", None)
         send_attempted = getattr(record, "send_attempted", None)
 
+        normalized_request_id = (
+            request_id
+            if isinstance(request_id, str)
+            and len(request_id) <= 64
+            and _REQUEST_ID_RE.fullmatch(request_id)
+            else ""
+        )
+        normalized_event = event if isinstance(event, str) and event in _EVENTS else "application_event"
         payload = {
             "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
             "level": record.levelname,
             "logger": record.name,
-            "event": event if isinstance(event, str) and event in _EVENTS else "application_event",
-            "request_id": request_id if isinstance(request_id, str) else "",
+            "event": normalized_event,
+            "request_id": normalized_request_id,
         }
         if method:
             payload["method"] = method if method in _METHODS else "OTHER"
@@ -44,21 +70,7 @@ class JsonFormatter(logging.Formatter):
         if isinstance(duration_ms, (int, float)) and 0 <= duration_ms < 86_400_000:
             payload["duration_ms"] = round(duration_ms, 2)
         if (
-            event == "oauth_callback_failed"
-            and isinstance(error_type, str)
-            and error_type.isidentifier()
-            and len(error_type) <= 80
-        ):
-            payload["error_type"] = error_type
-        if (
-            event == "verification_delivery_failed"
-            and isinstance(error_type, str)
-            and error_type.isidentifier()
-            and len(error_type) <= 80
-        ):
-            payload["error_type"] = error_type
-        if (
-            event == "password_reset_delivery_failed"
+            (normalized_event in _ERROR_TYPE_EVENTS or record.name == "django.request")
             and isinstance(error_type, str)
             and error_type.isidentifier()
             and len(error_type) <= 80
@@ -111,6 +123,16 @@ LOGGING = {
         "bloodconnect.password_reset": {
             "handlers": ["console"],
             "level": "INFO",
+            "propagate": False,
+        },
+        "bloodconnect.oauth": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "bloodconnect.verification": {
+            "handlers": ["console"],
+            "level": "WARNING",
             "propagate": False,
         },
     },

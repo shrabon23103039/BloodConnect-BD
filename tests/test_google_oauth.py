@@ -1,4 +1,5 @@
-﻿from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
+import json
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
@@ -11,7 +12,7 @@ from allauth.socialaccount.models import SocialAccount
 from allauth.socialaccount.providers.base import AuthError
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.messages.storage.fallback import FallbackStorage
-from django.db import ProgrammingError
+from django.db import DatabaseError, ProgrammingError
 from django.contrib.auth import SESSION_KEY
 from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
@@ -512,3 +513,140 @@ class GoogleSignupVerificationPolicyTests(TestCase):
         user.refresh_from_db()
         self.assertTrue(user.check_password("Synthetic-Google-Linked-Local!8472"))
         self.assertEqual(VerificationChallenge.objects.filter(user=user).count(), 0)
+
+
+class GoogleOAuthStartResilienceAndLoggingTests(TestCase):
+    @override_settings(
+        GOOGLE_OAUTH_ENABLED=True,
+        GOOGLE_OAUTH_CLIENT_ID="synthetic-client-id.apps.googleusercontent.com",
+        GOOGLE_OAUTH_CLIENT_SECRET="synthetic-client-secret",
+        GOOGLE_OAUTH_START_THROTTLE_LIMIT=2,
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {
+                "APP": {
+                    "client_id": "synthetic-client-id.apps.googleusercontent.com",
+                    "secret": "synthetic-client-secret",
+                    "key": "",
+                },
+                "SCOPE": ["openid", "email", "profile"],
+                "OAUTH_PKCE_ENABLED": True,
+                "EMAIL_AUTHENTICATION": False,
+                "EMAIL_AUTHENTICATION_AUTO_CONNECT": False,
+            }
+        },
+    )
+    def test_oauth_start_survives_throttle_cache_outage_and_enforces_bounded_fallback(self):
+        from apps.accounts.throttling import _fallback_cache
+
+        _fallback_cache.clear()
+        try:
+            with (
+                patch("apps.accounts.throttling.cache.add", side_effect=ConnectionError("rediss://secret@redis:6379/0")),
+                self.assertLogs("bloodconnect.request", level="WARNING") as captured,
+            ):
+                first = self.client.post(reverse("google_login"))
+                second = self.client.post(reverse("google_login"))
+                throttled = self.client.post(reverse("google_login"))
+        finally:
+            _fallback_cache.clear()
+
+        self.assertEqual(first.status_code, 302)
+        self.assertIn("accounts.google.com/o/oauth2/v2/auth", first["Location"])
+        self.assertIn("code_challenge=", first["Location"])
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(throttled.status_code, 429)
+        from config.logging import JsonFormatter
+
+        formatter = JsonFormatter()
+        warning_records = [
+            json.loads(formatter.format(record))
+            for record in captured.records
+            if getattr(record, "event", "") == "throttle_cache_unavailable"
+        ]
+        self.assertGreaterEqual(len(warning_records), 1)
+        payload = warning_records[0]
+        self.assertEqual(payload["event"], "throttle_cache_unavailable")
+        self.assertEqual(payload["error_type"], "ConnectionError")
+        self.assertTrue(payload["request_id"])
+        serialized = json.dumps(payload)
+        self.assertNotIn("rediss://", serialized)
+        self.assertNotIn("secret", serialized)
+
+    @override_settings(
+        GOOGLE_OAUTH_ENABLED=True,
+        GOOGLE_OAUTH_CLIENT_ID="synthetic-client-id.apps.googleusercontent.com",
+        GOOGLE_OAUTH_CLIENT_SECRET="synthetic-client-secret",
+    )
+    def test_oauth_start_preserves_permission_denied_and_404(self):
+        from django.core.exceptions import PermissionDenied
+        from django.http import Http404
+
+        with patch("apps.accounts.views.oauth2_login", side_effect=PermissionDenied("denied")):
+            forbidden = self.client.post(reverse("google_login"))
+        self.assertEqual(forbidden.status_code, 403)
+
+        with patch("apps.accounts.views.oauth2_login", side_effect=Http404("not found")):
+            missing = self.client.post(reverse("google_login"))
+        self.assertEqual(missing.status_code, 404)
+
+    @override_settings(
+        GOOGLE_OAUTH_ENABLED=True,
+        GOOGLE_OAUTH_CLIENT_ID="synthetic-client-id.apps.googleusercontent.com",
+        GOOGLE_OAUTH_CLIENT_SECRET="synthetic-client-secret",
+    )
+    def test_oauth_start_database_error_returns_503_and_logs_error_type(self):
+        with (
+            patch(
+                "apps.accounts.views.oauth2_login",
+                side_effect=DatabaseError("sensitive db url postgres://u:p@host/db"),
+            ),
+            self.assertLogs("bloodconnect.oauth", level="ERROR") as captured,
+        ):
+            response = self.client.post(reverse("google_login"))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertTemplateUsed(response, "accounts/google_oauth_error.html")
+        from config.logging import JsonFormatter
+
+        payload = json.loads(JsonFormatter().format(captured.records[0]))
+        self.assertEqual(payload["event"], "oauth_start_failed")
+        self.assertEqual(payload["error_type"], "DatabaseError")
+        self.assertTrue(payload["request_id"])
+        self.assertNotIn("postgres://", json.dumps(payload))
+
+    def test_json_formatter_extracts_django_request_id_and_exception_class_safely(self):
+        import logging
+        import sys
+        from config.logging import JsonFormatter
+
+        request = RequestFactory().post("/accounts/google/login/")
+        request.request_id = "req123correlation"
+        try:
+            raise ConnectionError("sensitive-redis-token-and-email@example.test")
+        except ConnectionError:
+            exc_info = sys.exc_info()
+
+        record = logging.LogRecord(
+            name="django.request",
+            level=logging.ERROR,
+            pathname=__file__,
+            lineno=1,
+            msg="Internal Server Error: %s",
+            args=("/accounts/google/login/",),
+            exc_info=exc_info,
+        )
+        record.status_code = 500
+        record.request = request
+        formatted = JsonFormatter().format(record)
+        payload = json.loads(formatted)
+
+        self.assertEqual(payload["request_id"], "req123correlation")
+        self.assertEqual(payload["status_code"], 500)
+        self.assertEqual(payload["error_type"], "ConnectionError")
+        self.assertNotIn("sensitive-redis-token", formatted)
+        self.assertNotIn("example.test", formatted)
+        self.assertNotIn("Traceback", formatted)
+
+        record.request.request_id = "bad\nid with spaces and > 64 chars " + ("x" * 70)
+        sanitized_payload = json.loads(JsonFormatter().format(record))
+        self.assertEqual(sanitized_payload["request_id"], "")
