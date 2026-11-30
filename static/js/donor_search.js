@@ -23,13 +23,28 @@
   setResultsView("list");
 
   const radiusButtons = Array.from(form.querySelectorAll("[data-radius]"));
+  const radiusInput = form.elements.radius_km;
   const selectedRadius = () => radiusButtons.find((button) => button.getAttribute("aria-pressed") === "true");
 
   const setRadius = (selectedButton) => {
     radiusButtons.forEach((button) => {
       button.setAttribute("aria-pressed", String(button === selectedButton));
     });
+    if (radiusInput) {
+      radiusInput.value = selectedButton ? selectedButton.dataset.radius : "";
+    }
+    document.dispatchEvent(new Event("bloodconnect:radius-changed"));
   };
+
+  if (radiusInput && radiusInput.value) {
+    const initialButton = radiusButtons.find((button) => button.dataset.radius === radiusInput.value);
+    if (initialButton) setRadius(initialButton);
+  }
+
+  form.addEventListener("bloodconnect:radius-defaulted", (event) => {
+    const targetButton = radiusButtons.find((button) => button.dataset.radius === String(event.detail || ""));
+    if (targetButton) setRadius(targetButton);
+  });
 
   radiusButtons.forEach((button) => button.addEventListener("click", () => {
     setRadius(selectedRadius() === button ? null : button);

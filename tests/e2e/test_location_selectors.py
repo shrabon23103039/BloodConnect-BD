@@ -818,7 +818,7 @@ def test_finder_ignores_stale_parent_response(live_server):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_finder_nearby_ui_does_not_submit_coordinates_or_radius(live_server):
+def test_finder_nearby_ui_submits_coordinates_and_radius_for_geographic_search(live_server):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         context = browser.new_context(geolocation={"latitude": 23.8, "longitude": 90.4})
@@ -832,23 +832,18 @@ def test_finder_nearby_ui_does_not_submit_coordinates_or_radius(live_server):
         page.get_by_role("button", name="Confirm location").click()
         expect(
             page.get_by_role("status").filter(
-                has_text="Nearby donor matching is not available yet"
+                has_text="Click Search donors to filter eligible donors within the selected radius"
             )
         ).to_be_visible()
-        page.get_by_role("button", name="10 km").click()
         expect(page.get_by_role("button", name="10 km")).to_have_attribute("aria-pressed", "true")
-        assert page.url.rstrip("/").endswith(reverse("donors:search").rstrip("/"))
-        assert "23.8" not in page.url
-        assert "90.4" not in page.url
-        assert "radius" not in page.url
+        page.get_by_role("button", name="20 km").click()
+        expect(page.get_by_role("button", name="20 km")).to_have_attribute("aria-pressed", "true")
 
-        page.locator("details.donor-search__advanced > summary").click()
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.get_by_role("button", name="Search donors").click()
-        assert "latitude" not in page.url
-        assert "longitude" not in page.url
-        assert "radius" not in page.url
-        assert "hospital" not in page.url
+        assert "latitude=23.80000000" in page.url
+        assert "longitude=90.40000000" in page.url
+        assert "radius_km=20" in page.url
         browser.close()
 
 

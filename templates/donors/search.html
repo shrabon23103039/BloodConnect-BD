@@ -17,6 +17,9 @@
           data-location-picker
           data-location-picker-mode="find-donor"
           data-google-maps-api-key="{{ google_maps_browser_api_key }}">
+      {{ form.latitude }}
+      {{ form.longitude }}
+      {{ form.radius_km }}
 
       <header class="donor-search__hero">
         <div class="donor-search__hero-copy">
@@ -101,7 +104,7 @@
               </div>
               <button class="btn btn-outline-brand donor-search__address-submit" type="button" data-role="search-address">Search address</button>
             </div>
-            <p id="donor-location-help" class="donor-search__help">Select a place or explicitly use your current location. The map point is not submitted to donor search.</p>
+            <p id="donor-location-help" class="donor-search__help">Select a place or use your current location, choose a radius, then click Search donors.</p>
             <p class="donor-search__provider-status" role="status" aria-live="polite" data-role="provider-status">
               {% if google_maps_browser_api_key %}Loading map and place search…{% else %}Map unavailable until Google Maps is configured. Administrative search remains available.{% endif %}
             </p>
@@ -123,7 +126,7 @@
               <button class="donor-search__radius-choice" type="button" data-radius="20" aria-pressed="false">20 km</button>
               <button class="donor-search__radius-choice" type="button" data-radius="50" aria-pressed="false">50 km</button>
             </div>
-            <p class="donor-search__help">Visual preview only. Radius does not filter results.</p>
+            <p class="donor-search__help">Filters eligible donors within the selected radius.</p>
           </fieldset>
 
           <div class="donor-search__submit-group">
@@ -146,7 +149,7 @@
           <div class="donor-search__advanced-body">
             <div class="donor-search__filters">
               {% for field in form %}
-                {% if field.name != "blood_group" %}
+                {% if field.name != "blood_group" and not field.is_hidden %}
                   <div class="donor-search__filter">
                     {{ field.label_tag }}{{ field }}
                     {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
@@ -155,13 +158,13 @@
               {% endfor %}
             </div>
             {% if not form.fields.division.queryset.exists %}
-              <p class="alert alert-info mt-3 mb-0" role="status">Administrative area filters are not currently available. Place and radius selections remain previews and do not filter donor results.</p>
+              <p class="alert alert-info mt-3 mb-0" role="status">Administrative area filters are not currently available. Use Google Maps address search and radius above to find nearby eligible donors.</p>
             {% endif %}
             {% if form.non_field_errors %}<div class="alert alert-danger mt-3" role="alert">{{ form.non_field_errors }}</div>{% endif %}
           </div>
         </details>
 
-        <p class="donor-search__limitations">Search uses the existing blood-group and administrative filters. Place and radius selections are previews only; they do not change donor results.</p>
+        <p class="donor-search__limitations">Search filters eligible donors by blood group, administrative area, or selected location and radius. Exact donor coordinates are never shown.</p>
       </section>
 
       <section class="donor-search__results-stage" aria-label="Donor search results" data-results-layout>
@@ -211,7 +214,7 @@
                       <h3>{{ profile.public_alias|default:"Blood donor" }}</h3>
                       <p class="donor-search__result-area">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
-                        <span>{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}{% if profile.ward or profile.city_corporation or profile.upazila %}, {% endif %}{{ profile.district.name_en }}{% endif %}</span>
+                        <span>{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}{% if profile.ward or profile.city_corporation or profile.upazila %}, {% endif %}{{ profile.district.name_en }}{% elif not profile.city_corporation and not profile.upazila %}{{ profile.donation_area_label|default:"Verified donation area" }}{% endif %}</span>
                       </p>
                       <span class="donor-search__availability"><span aria-hidden="true"></span>{{ profile.get_availability_status_display }}</span>
                     </div>

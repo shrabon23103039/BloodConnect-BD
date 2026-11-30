@@ -2,6 +2,11 @@
 
 # BloodConnect BD — Execution State
 
+## Server-Side Geographic Donor Search (2026-11-30)
+- Implemented actual server-side distance filtering in `DonorProfileQuerySet.discoverable_near` (`apps/donors/models.py`) using existing `DonorProfile.donation_area_latitude`/`donation_area_longitude` (requiring both `DONOR_DISCOVERY` and `DONOR_AREA_STORAGE` consent, active account/profile, and `AVAILABLE` status; no new migration or PostGIS required).
+- Added `latitude`, `longitude`, and `radius_km` (`5`/`10`/`20`/`50`) validation to `DonorSearchForm` (`apps/donors/search_forms.py`), wired `donor_search` (`apps/donors/views.py`), `templates/donors/search.html`, `static/js/donor_search.js`, and `static/js/location_picker.js`, and added `GeographicDonorSearchTests` + updated E2E coverage (`tests/test_donor_search.py`, `tests/e2e/test_location_selectors.py`).
+- Focused donor-search & location E2E suite passed: `32 passed, 18 warnings in 48.67s`.
+
 ## Google Maps Staging Support & Brevo Diagnostics (2026-11-30)
 - Fixed `GOOGLE_MAPS_BROWSER_API_KEY` suppression when `DEBUG=False`: moved `GOOGLE_MAPS_BROWSER_API_KEY` to `config/settings/base.py` (empty default in `test.py`), removed the `if settings.DEBUG` gate in `apps/donors/views.py` and `apps/requests/views.py`, and documented `GOOGLE_MAPS_BROWSER_API_KEY` in `render-free.yaml` and `docs/FREE_TIER_STAGING.md`.
 - Verified live local Playwright Chromium on `http://127.0.0.1:8000/app/` with `.env`'s `GOOGLE_MAPS_BROWSER_API_KEY` loaded in-memory: `"Map and address search are ready."`, 10 Places suggestions for `"Mirpur"`, selected `"Mirpur-1, Dhaka, Bangladesh"`, `10 km` radius preview toggled (`aria-pressed="true"`), zero Google authorization errors. (Find Donors `/app/` radius/map remains a client-side visual preview; coordinate persistence is on `/app/donor-profile/` and `/app/requests/new/`.)

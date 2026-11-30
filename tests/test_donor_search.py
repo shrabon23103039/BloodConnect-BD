@@ -275,8 +275,8 @@ class DonorSearchTests(TestCase):
         self.assertNotContains(response, "data-donor-marker")
         self.assertNotContains(response, profile.user.email)
         self.assertNotIn("phone_e164", content)
-        self.assertNotIn("latitude", content)
-        self.assertNotIn("longitude", content)
+        self.assertNotIn("donation_area_latitude", content)
+        self.assertNotIn("donation_area_longitude", content)
 
     def test_pagination_is_fixed_and_filter_query_is_preserved(self):
         for index in range(1, 22):
@@ -342,8 +342,8 @@ class DonorSearchTests(TestCase):
         self.assertIn('data-radius="20"', content)
         self.assertIn('data-radius="50"', content)
         self.assertIn("Radius preview", content)
-        self.assertIn("Visual preview only", content)
-        self.assertIn("do not change donor results", content)
+        self.assertIn("Filters eligible donors within the selected radius.", content)
+        self.assertIn("Exact donor coordinates are never shown.", content)
         self.assertIn('type="search"', content)
         self.assertIn('placeholder="Search address or area"', content)
         self.assertIn('data-role="search-address"', content)
@@ -355,9 +355,9 @@ class DonorSearchTests(TestCase):
         self.assertIn('name="division"', content)
         self.assertIn('name="availability"', content)
         self.assertRegex(content, r'<details class="donor-search__advanced"[^>]*>')
-        self.assertNotIn('name="latitude"', content)
-        self.assertNotIn('name="longitude"', content)
-        self.assertNotIn('name="radius_km"', content)
+        self.assertIn('name="latitude"', content)
+        self.assertIn('name="longitude"', content)
+        self.assertIn('name="radius_km"', content)
         self.assertNotIn('name="hospital"', content)
         self.assertNotIn("donor-search-latitude", content)
 
@@ -420,3 +420,128 @@ class DonorSearchTests(TestCase):
             reverse("donors:search"), REMOTE_ADDR="203.0.113.43"
         )
         self.assertEqual(other_ip_response.status_code, 200)
+
+
+class GeographicDonorSearchTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.counter = 0
+
+    def _make_geo_donor(
+        self,
+        *,
+        blood_group=BloodGroup.O_POSITIVE,
+        latitude="23.80690000",
+        longitude="90.36870000",
+        area_label="Mirpur, Dhaka",
+        availability=AvailabilityStatus.AVAILABLE,
+        profile_status=DonorProfileStatus.ACTIVE,
+        visibility_enabled=True,
+        discovery_consent=True,
+        area_consent=True,
+    ):
+        self.counter += 1
+        user = get_user_model().objects.create_user(
+            email=f"geo-donor-{self.counter}@example.test",
+            password="Synthetic-Geo-Password!947",
+            display_name=f"Private Geo {self.counter}",
+        )
+        user.account_status = AccountStatus.ACTIVE
+        user.email_verified_at = timezone.now()
+        user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+
+        has_coords = latitude is not None and longitude is not None
+        profile = DonorProfile.objects.create(
+            user=user,
+            blood_group=blood_group,
+            donation_area_label=area_label if has_coords else "",
+            donation_area_latitude=latitude,
+            donation_area_longitude=longitude,
+            location_source=DonorAreaLocationSource.GOOGLE_PLACE if has_coords else "",
+            location_confirmed_at=timezone.now() if has_coords else None,
+            availability_status=availability,
+            visibility_enabled=visibility_enabled,
+            profile_status=profile_status,
+            public_alias=f"Geo Donor {self.counter}",
+        )
+        record_consent(
+            user=user,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="draft-1",
+            granted=discovery_consent,
+        )
+        record_consent(
+            user=user,
+            consent_type=ConsentType.DONOR_AREA_STORAGE,
+            policy_version="draft-1",
+            granted=area_consent,
+        )
+        return profile
+
+    def test_filters_within_radius_excludes_outside_and_orders_by_distance(self):
+        # Search point: Mirpur-1 (23.7985, 90.3537)
+        near = self._make_geo_donor(latitude="23.80420000", longitude="90.36670000", area_label="Mirpur-10")  # ~1.5 km
+        mid = self._make_geo_donor(latitude="23.82230000", longitude="90.36540000", area_label="Pallabi")     # ~2.9 km
+        far = self._make_geo_donor(latitude="23.71040000", longitude="90.40740000", area_label="Old Dhaka")   # ~11.2 km
+        missing_coords = self._make_geo_donor(latitude=None, longitude=None)
+
+        resp_5 = self.client.get(
+            reverse("donors:search"),
+            {"latitude": "23.7985", "longitude": "90.3537", "radius_km": "5"},
+        )
+        self.assertEqual(resp_5.status_code, 200)
+        ids_5 = [p.pk for p in resp_5.context["page_obj"].object_list]
+        self.assertEqual(ids_5, [near.pk, mid.pk])
+        self.assertNotIn(far.pk, ids_5)
+        self.assertNotIn(missing_coords.pk, ids_5)
+        self.assertNotContains(resp_5, "23.80420000")
+        self.assertNotContains(resp_5, "90.36670000")
+
+        resp_20 = self.client.get(
+            reverse("donors:search"),
+            {"latitude": "23.7985", "longitude": "90.3537", "radius_km": "20"},
+        )
+        ids_20 = [p.pk for p in resp_20.context["page_obj"].object_list]
+        self.assertEqual(ids_20, [near.pk, mid.pk, far.pk])
+
+    def test_geographic_search_respects_blood_group_availability_and_consent(self):
+        o_pos = self._make_geo_donor(blood_group=BloodGroup.O_POSITIVE)
+        a_pos = self._make_geo_donor(blood_group=BloodGroup.A_POSITIVE)
+        self._make_geo_donor(availability=AvailabilityStatus.PAUSED)
+        self._make_geo_donor(profile_status=DonorProfileStatus.HIDDEN)
+        self._make_geo_donor(visibility_enabled=False)
+        self._make_geo_donor(discovery_consent=False)
+        self._make_geo_donor(area_consent=False)
+
+        all_resp = self.client.get(
+            reverse("donors:search"),
+            {"latitude": "23.8069", "longitude": "90.3687", "radius_km": "10"},
+        )
+        self.assertEqual(
+            {p.pk for p in all_resp.context["page_obj"].object_list},
+            {o_pos.pk, a_pos.pk},
+        )
+
+        filtered_resp = self.client.get(
+            reverse("donors:search"),
+            {"blood_group": BloodGroup.A_POSITIVE, "latitude": "23.8069", "longitude": "90.3687", "radius_km": "10"},
+        )
+        self.assertEqual(
+            [p.pk for p in filtered_resp.context["page_obj"].object_list],
+            [a_pos.pk],
+        )
+
+    def test_invalid_coordinates_and_invalid_radius_are_rejected_safely(self):
+        self._make_geo_donor()
+        for params in (
+            {"latitude": "999", "longitude": "90.3687", "radius_km": "10"},
+            {"latitude": "23.8069", "radius_km": "10"},
+            {"latitude": "nan", "longitude": "90.3687", "radius_km": "10"},
+            {"latitude": "23.8069", "longitude": "90.3687", "radius_km": "999"},
+            {"latitude": "23.8069", "longitude": "90.3687", "radius_km": "0"},
+            {"radius_km": "10"},
+        ):
+            resp = self.client.get(reverse("donors:search"), params)
+            self.assertEqual(resp.status_code, 200)
+            self.assertTrue(resp.context["invalid_filters"], msg=f"Expected invalid_filters for {params}")
+            self.assertEqual(resp.context["page_obj"].paginator.count, 0)

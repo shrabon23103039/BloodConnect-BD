@@ -28,9 +28,13 @@
     const confirmedCoordinates = find("confirmed-coordinates");
     const emptyState = find("empty-state");
     const apiKey = root.dataset.googleMapsApiKey;
+    const findDonorMode = root.dataset.locationPickerMode === "find-donor";
     const donorProfileMode = root.dataset.locationPickerMode === "donor-profile";
     const requestLocationMode = root.dataset.locationPickerMode === "blood-request";
     const placesOnlyMode = donorProfileMode || requestLocationMode;
+    const searchLatitudeInput = findDonorMode ? root.querySelector('[name="latitude"]') : null;
+    const searchLongitudeInput = findDonorMode ? root.querySelector('[name="longitude"]') : null;
+    const searchRadiusInput = findDonorMode ? root.querySelector('[name="radius_km"]') : null;
     const donationAreaLabelInput = root.querySelector('[name="donation_area_label"]');
     const donationAreaLatitudeInput = root.querySelector('[name="donation_area_latitude"]');
     const donationAreaLongitudeInput = root.querySelector('[name="donation_area_longitude"]');
@@ -329,6 +333,14 @@
       if (confirmButton) confirmButton.disabled = false;
       if (latitudeInput) latitudeInput.value = String(point.lat);
       if (longitudeInput) longitudeInput.value = String(point.lng);
+      if (findDonorMode) {
+        if (searchLatitudeInput) searchLatitudeInput.value = formatCoordinate(point.lat);
+        if (searchLongitudeInput) searchLongitudeInput.value = formatCoordinate(point.lng);
+        if (searchRadiusInput && !searchRadiusInput.value) {
+          searchRadiusInput.value = "10";
+          root.dispatchEvent(new CustomEvent("bloodconnect:radius-defaulted", {detail: "10"}));
+        }
+      }
       if (map && marker) {
         marker.setPosition(point);
         marker.setMap(map);
@@ -505,12 +517,20 @@
       }
       if (confirmedPanel) confirmedPanel.hidden = false;
       const mode = root.dataset.locationPickerMode;
+      if (findDonorMode) {
+        if (searchLatitudeInput) searchLatitudeInput.value = formatCoordinate(selection.point.lat);
+        if (searchLongitudeInput) searchLongitudeInput.value = formatCoordinate(selection.point.lng);
+        if (searchRadiusInput && !searchRadiusInput.value) {
+          searchRadiusInput.value = "10";
+          root.dispatchEvent(new CustomEvent("bloodconnect:radius-defaulted", {detail: "10"}));
+        }
+      }
       setStatus(
         actionStatus,
         mode === "find-donor"
           ? addressAvailable
-            ? "Location confirmed in this page only. Nearby donor matching is not available yet; no search was submitted."
-            : "Pin confirmed in this page only, but no readable address was found. Nearby donor matching is not available yet."
+            ? "Location confirmed. Click Search donors to filter eligible donors within the selected radius."
+            : "Pin confirmed. Click Search donors to filter eligible donors within the selected radius."
           : addressAvailable
             ? "Location confirmed in this page only. It has not been independently verified or saved."
             : "Location confirmed in this page only; its address is unavailable. It has not been independently verified or saved.",
@@ -706,6 +726,12 @@
       if (confirmButton) confirmButton.disabled = true;
       if (latitudeInput) latitudeInput.value = "";
       if (longitudeInput) longitudeInput.value = "";
+      if (searchLatitudeInput) searchLatitudeInput.value = "";
+      if (searchLongitudeInput) searchLongitudeInput.value = "";
+      if (searchRadiusInput) searchRadiusInput.value = "";
+      if (findDonorMode) {
+        root.querySelectorAll("[data-radius]").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
+      }
       if (locationInput) locationInput.value = "";
       if (searchAddressButton) searchAddressButton.disabled = false;
       closeSuggestions();
@@ -963,6 +989,10 @@
       if (!map || !window.google?.maps) return;
       google.maps.event.trigger(map, "resize");
       if (candidate) map.setCenter(candidate.point);
+    });
+
+    document.addEventListener("bloodconnect:radius-changed", () => {
+      updateRadiusPreview();
     });
 
     const loadGoogleMaps = () => {

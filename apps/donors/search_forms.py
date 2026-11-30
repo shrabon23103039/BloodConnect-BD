@@ -1,3 +1,4 @@
+import math
 import uuid
 
 from django import forms
@@ -6,11 +7,33 @@ from django.db.models import Q
 from apps.donors.models import AvailabilityStatus, BloodGroup
 from apps.locations.models import Location, LocationLevel
 
+SEARCH_RADIUS_CHOICES = (5, 10, 20, 50)
+DEFAULT_SEARCH_RADIUS_KM = 10
+
 
 class DonorSearchForm(forms.Form):
     blood_group = forms.ChoiceField(
         required=False,
         choices=[("", "Any blood group"), *BloodGroup.choices],
+    )
+    latitude = forms.FloatField(
+        required=False,
+        min_value=-90.0,
+        max_value=90.0,
+        widget=forms.HiddenInput(),
+    )
+    longitude = forms.FloatField(
+        required=False,
+        min_value=-180.0,
+        max_value=180.0,
+        widget=forms.HiddenInput(),
+    )
+    radius_km = forms.TypedChoiceField(
+        required=False,
+        coerce=int,
+        empty_value=None,
+        choices=[("", "Any radius"), *((r, f"{r} km") for r in SEARCH_RADIUS_CHOICES)],
+        widget=forms.HiddenInput(),
     )
     division = forms.ModelChoiceField(
         required=False,
@@ -99,8 +122,38 @@ class DonorSearchForm(forms.Form):
             )
             self.fields["ward"].queryset = ward_queryset.order_by("name_en")
 
-        for field in self.fields.values():
-            field.widget.attrs["class"] = "form-select"
+        for name, field in self.fields.items():
+            if not isinstance(field.widget, forms.HiddenInput):
+                field.widget.attrs["class"] = "form-select"
+
+    def clean_latitude(self):
+        value = self.cleaned_data.get("latitude")
+        if value is not None and not math.isfinite(value):
+            raise forms.ValidationError("Enter a valid latitude.")
+        return value
+
+    def clean_longitude(self):
+        value = self.cleaned_data.get("longitude")
+        if value is not None and not math.isfinite(value):
+            raise forms.ValidationError("Enter a valid longitude.")
+        return value
+
+    def clean(self):
+        cleaned = super().clean()
+        lat = cleaned.get("latitude")
+        lng = cleaned.get("longitude")
+        radius_km = cleaned.get("radius_km")
+        if (lat is None) != (lng is None):
+            raise forms.ValidationError(
+                "Select both latitude and longitude for geographic donor search."
+            )
+        if radius_km is not None and lat is None:
+            raise forms.ValidationError(
+                "Select a search location before filtering by radius."
+            )
+        if lat is not None and radius_km is None:
+            cleaned["radius_km"] = DEFAULT_SEARCH_RADIUS_KM
+        return cleaned
 
     def _selected_parent_id(self, name):
         if not self.is_bound:

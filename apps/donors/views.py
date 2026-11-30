@@ -36,41 +36,49 @@ def donor_search(request):
     form = DonorSearchForm(request.GET or None)
     profiles = DonorProfile.objects.none()
     if not form.is_bound or form.is_valid():
-        profiles = DonorProfile.objects.discoverable().filter(
+        base_qs = DonorProfile.objects.filter(
             availability_status=AvailabilityStatus.AVAILABLE
         )
-        if form.is_bound:
-            filters = form.cleaned_data
-            for field in (
-                "blood_group", "division", "district", "upazila", "union",
-                "city_corporation", "city_zone", "ward",
-            ):
-                value = filters.get(field)
-                if value:
-                    profiles = profiles.filter(**{field: value})
-            availability = filters.get("availability")
-            if availability:
-                profiles = profiles.filter(availability_status=availability)
-        profiles = (
-            profiles.select_related(
-                "division", "district", "upazila", "union",
-                "city_corporation", "city_zone", "ward",
+        filters = form.cleaned_data if form.is_bound else {}
+        for field in (
+            "blood_group", "division", "district", "upazila", "union",
+            "city_corporation", "city_zone", "ward",
+        ):
+            value = filters.get(field)
+            if value:
+                base_qs = base_qs.filter(**{field: value})
+        availability = filters.get("availability")
+        if availability:
+            base_qs = base_qs.filter(availability_status=availability)
+
+        if filters.get("latitude") is not None:
+            profiles = base_qs.discoverable_near(
+                latitude=filters["latitude"],
+                longitude=filters["longitude"],
+                radius_km=filters["radius_km"],
             )
-            .only(
-                "id",
-                "public_alias",
-                "blood_group",
-                "availability_status",
-                "division__name_en",
-                "district__name_en",
-                "upazila__name_en",
-                "union__name_en",
-                "city_corporation__name_en",
-                "city_zone__name_en",
-                "ward__name_en",
+        else:
+            profiles = (
+                base_qs.discoverable()
+                .select_related(
+                    "division", "district", "upazila", "union",
+                    "city_corporation", "city_zone", "ward",
+                )
+                .only(
+                    "id",
+                    "public_alias",
+                    "blood_group",
+                    "availability_status",
+                    "division__name_en",
+                    "district__name_en",
+                    "upazila__name_en",
+                    "union__name_en",
+                    "city_corporation__name_en",
+                    "city_zone__name_en",
+                    "ward__name_en",
+                )
+                .order_by("district__name_en", "public_alias", "id")
             )
-            .order_by("district__name_en", "public_alias", "id")
-        )
     paginator = Paginator(profiles, DONOR_SEARCH_PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
     query_params = request.GET.copy()

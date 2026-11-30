@@ -1,5 +1,6 @@
 """Self-reported donor profile data, separate from account identity."""
 
+import math
 import uuid
 
 from django.conf import settings
@@ -13,7 +14,120 @@ from apps.accounts.models import AccountStatus
 from apps.locations.models import Location, LocationLevel
 
 
+EARTH_RADIUS_KM = 6371.0088
+
+
+def haversine_distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Return great-circle distance in kilometers between two WGS84 coordinates."""
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lng2 - lng1)
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * (math.sin(d_lambda / 2.0) ** 2)
+    )
+    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+    return EARTH_RADIUS_KM * c
+
+
 class DonorProfileQuerySet(models.QuerySet):
+    def discoverable_near(self, *, latitude: float, longitude: float, radius_km: float):
+        """Return active, consented donors with confirmed coordinates within radius_km, ordered by distance."""
+        from apps.governance.models import ConsentRecord, ConsentType
+
+        latest_discovery_consent = (
+            ConsentRecord.objects.filter(
+                user_id=OuterRef("user_id"),
+                consent_type=ConsentType.DONOR_DISCOVERY,
+            )
+            .order_by("-captured_at", "-id")
+            .values("granted")[:1]
+        )
+        latest_area_consent = (
+            ConsentRecord.objects.filter(
+                user_id=OuterRef("user_id"),
+                consent_type=ConsentType.DONOR_AREA_STORAGE,
+            )
+            .order_by("-captured_at", "-id")
+            .values("granted")[:1]
+        )
+
+        lat_delta = (radius_km / 111.0) + 0.01
+        cos_lat = max(math.cos(math.radians(latitude)), 0.01)
+        lng_delta = min(180.0, (radius_km / (111.320 * cos_lat)) + 0.01)
+
+        candidates = (
+            self.filter(
+                user__account_status=AccountStatus.ACTIVE,
+                profile_status=DonorProfileStatus.ACTIVE,
+                availability_status=AvailabilityStatus.AVAILABLE,
+                visibility_enabled=True,
+                donation_area_latitude__isnull=False,
+                donation_area_longitude__isnull=False,
+                location_confirmed_at__isnull=False,
+                donation_area_latitude__gte=max(-90.0, latitude - lat_delta),
+                donation_area_latitude__lte=min(90.0, latitude + lat_delta),
+            )
+            .annotate(
+                current_discovery_consent=Subquery(latest_discovery_consent),
+                current_area_consent=Subquery(latest_area_consent),
+            )
+            .filter(
+                current_discovery_consent=True,
+                current_area_consent=True,
+            )
+            .select_related(
+                "division", "district", "upazila", "union",
+                "city_corporation", "city_zone", "ward",
+            )
+            .only(
+                "id",
+                "public_alias",
+                "blood_group",
+                "availability_status",
+                "donation_area_label",
+                "donation_area_latitude",
+                "donation_area_longitude",
+                "division__name_en",
+                "district__name_en",
+                "upazila__name_en",
+                "union__name_en",
+                "city_corporation__name_en",
+                "city_zone__name_en",
+                "ward__name_en",
+            )
+        )
+        if lng_delta < 180.0:
+            min_lng = longitude - lng_delta
+            max_lng = longitude + lng_delta
+            if min_lng >= -180.0 and max_lng <= 180.0:
+                candidates = candidates.filter(
+                    donation_area_longitude__gte=min_lng,
+                    donation_area_longitude__lte=max_lng,
+                )
+
+        matched = []
+        for profile in candidates:
+            distance = haversine_distance_km(
+                latitude,
+                longitude,
+                float(profile.donation_area_latitude),
+                float(profile.donation_area_longitude),
+            )
+            if distance <= radius_km:
+                matched.append((distance, profile))
+
+        matched.sort(
+            key=lambda item: (
+                item[0],
+                item[1].district.name_en if item[1].district_id else "",
+                item[1].public_alias or "",
+                str(item[1].pk),
+            )
+        )
+        return [profile for _, profile in matched]
+
     def discoverable(self):
         """Return profiles meeting current visibility, availability and consent gates."""
         from apps.governance.models import ConsentRecord, ConsentType
