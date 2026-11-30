@@ -19,6 +19,23 @@ logger = logging.getLogger("bloodconnect.email")
 class BrevoEmailDeliveryError(RuntimeError):
     """Raised when Brevo HTTPS email delivery fails without leaking secrets."""
 
+    def __init__(self, message: str, *, status_code: int | None = None, error_category: str = ""):
+        super().__init__(message)
+        self.status_code = status_code
+        self.error_category = error_category
+
+
+def _classify_brevo_http_error(status_code: int) -> str:
+    if status_code in {401, 403}:
+        return "authentication_failed"
+    if status_code in {400, 422}:
+        return "sender_or_payload_rejected"
+    if status_code == 429:
+        return "rate_limited"
+    if status_code >= 500:
+        return "provider_unavailable"
+    return "http_error"
+
 
 def _parse_email_address(raw_address: str) -> dict[str, str]:
     name, address = parseaddr((raw_address or "").strip())
@@ -138,18 +155,36 @@ class BrevoAPIEmailBackend(BaseEmailBackend):
         try:
             conn.request("POST", path, body=body, headers=headers)
             response = conn.getresponse()
-            response.read()
+            raw_body = response.read()
         except (TimeoutError, OSError, http.client.HTTPException) as exc:
             raise BrevoEmailDeliveryError(
-                f"Brevo API network failure ({type(exc).__name__})."
+                f"Brevo API network failure ({type(exc).__name__}).",
+                error_category="network_error",
             ) from exc
         finally:
             conn.close()
 
         if response.status not in {200, 201, 202}:
             raise BrevoEmailDeliveryError(
-                f"Brevo API delivery failed with HTTP {response.status}."
+                f"Brevo API delivery failed with HTTP {response.status}.",
+                status_code=response.status,
+                error_category=_classify_brevo_http_error(response.status),
             )
+
+        has_message_id = False
+        try:
+            parsed_body = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+            has_message_id = bool(isinstance(parsed_body, dict) and parsed_body.get("messageId"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            has_message_id = False
+        logger.info(
+            "Brevo email accepted",
+            extra={
+                "event": "brevo_email_accepted",
+                "status_code": response.status,
+                "has_message_id": has_message_id,
+            },
+        )
 
     def send_messages(self, email_messages) -> int:
         if not email_messages:
@@ -160,13 +195,17 @@ class BrevoAPIEmailBackend(BaseEmailBackend):
                 self._send_one(message)
                 sent_count += 1
             except Exception as exc:
-                logger.warning(
-                    "Brevo email delivery failed",
-                    extra={
-                        "event": "brevo_email_delivery_failed",
-                        "error_type": type(exc).__name__,
-                    },
-                )
+                extra = {
+                    "event": "brevo_email_delivery_failed",
+                    "error_type": type(exc).__name__,
+                }
+                status_code = getattr(exc, "status_code", None)
+                if isinstance(status_code, int) and 100 <= status_code <= 599:
+                    extra["status_code"] = status_code
+                error_category = getattr(exc, "error_category", "")
+                if error_category:
+                    extra["error_category"] = error_category
+                logger.warning("Brevo email delivery failed", extra=extra)
                 if not self.fail_silently:
                     raise
         return sent_count

@@ -107,26 +107,50 @@
 ## 9. Current Git Branch and Commit SHA
 
 - Branch: `deployment`
-- Pre-stabilization HEAD: `4825fd6b906d5167c624e5d1752482e12dd338a7` (new stabilization commit created and pushed after verification; see final response for exact SHA).
+- Full commit SHA (`HEAD` and `origin/deployment`): `646f77e0bb1a7b2d2a4e4516a5da411b5e94c2fa`
 
 ---
 
 ## 10. Whether Changes Were Pushed
 
-- Verified stabilization changes were committed and pushed to `origin deployment` (non-force push), excluding untracked audit scratch files and `.env`.
+- **Yes.** `646f77e0bb1a7b2d2a4e4516a5da411b5e94c2fa` was pushed to `origin/deployment` (non-force push).
 
 ---
 
-## 11. Whether Staging Was Deployed
+## 11. Whether Staging Was Deployed & Post-Deployment Verification (2026-11-30)
 
-- **No.** Per deployment policy, Render was **not** deployed, and no Render settings, environment variables, or Neon data were modified.
+- **Yes (via Render Auto-Deploy):** User-provided Render Dashboard status shows commit `646f77e` deployed with `Auto-Deploy`. Local `git rev-parse HEAD` and `git ls-remote origin deployment` confirm `646f77e` corresponds to `646f77e0bb1a7b2d2a4e4516a5da411b5e94c2fa` (note: Render API/logs are not directly accessible from this environment).
+- **Neon Essential Tables Confirmed:** Read-only Neon query confirmed all 11 essential tables checked by `config/health.py` (`accounts_user`, `connections_chatconversation`, `connections_chatmessage`, `connections_contactrequest`, `django_migrations`, `django_session`, `donors_donorprofile`, `governance_consentrecord`, `locations_location`, `notifications_notification`, `requests_bloodrequest`) exist in `public`.
+- **Automated Non-Destructive Live Checks (16/16 PASS, zero accounts/emails created):**
+  - `GET /health/live/` -> `200 {"status": "alive"}` (`X-Request-ID=93c2f75ed5bd4b5794ff4e4b2d58c9c1`)
+  - `GET /health/ready/` -> `200 {"status": "ready", "dependencies": {"database": "ok", "redis": "ok"}}` (`X-Request-ID=eea83d127a594d5280ba91785b99fda2`)
+  - `GET /`, `/accounts/login/`, `/accounts/register/`, `/accounts/password-reset/`, `/app/`, `/api/v1/` -> `200`
+  - `GET /app/requests/`, `/app/donor-profile/`, `/app/notifications/` -> `302` to `/accounts/login/?next=...`
+  - `GET /accounts/google/login/` -> `405`; `POST /accounts/google/login/` (CSRF) -> `302` to `https://accounts.google.com/o/oauth2/v2/auth` (PKCE + state)
+  - `POST /accounts/password-reset/` (nonexistent email, 0 emails sent) -> `302 /accounts/password-reset/done/` (confirms non-Dummy backend)
+  - `GET /app/location-options/options/DISTRICT/?parent=00000000-0000-0000-0000-000000000001` -> `200 {"results": []}`; `.../INVALID/...` -> `400`
+- **Not Yet Tested Live:** Authenticated user workflows (live email registration/verification, Brevo `201` inbox receipt, password-reset confirmation, Google OAuth callback completion, donor profile save, blood request creation) require a controlled user account/inbox.
+
+---
+
+1. **Brevo Diagnostic Logging & Status Classification (`apps/accounts/email_backends.py`, `config/logging.py`, `tests/test_brevo_email_backend.py`):**
+   - Added `brevo_email_accepted` (`status_code`, `has_message_id`) and `brevo_email_delivery_failed` (`error_type`, `status_code`, `error_category`) logging and allowlisted them in `JsonFormatter` (`bloodconnect.email`) without exposing API keys, verification codes, recipients, or message bodies.
+2. **Google Maps Browser Key Support (`config/settings/base.py`, `development.py`, `test.py`, `apps/donors/views.py`, `apps/requests/views.py`, `render-free.yaml`, `docs/FREE_TIER_STAGING.md`):**
+   - **Root Cause:** `GOOGLE_MAPS_BROWSER_API_KEY` was previously read only in `config/settings/development.py`, and `donor_search`, `donor_profile_editor`, and `_request_form_context` suppressed it whenever `settings.DEBUG` was `False`.
+   - **Fix:** Moved `GOOGLE_MAPS_BROWSER_API_KEY` loading into `config/settings/base.py` (defaulting to `""` in `test.py` unless overridden), removed the `if settings.DEBUG else ""` gate in `apps/donors/views.py` and `apps/requests/views.py`, and added `GOOGLE_MAPS_BROWSER_API_KEY` (`sync: false`) to `render-free.yaml` and `docs/FREE_TIER_STAGING.md`.
+   - **Required Google Cloud APIs & Referrers:** Browser-restricted key must enable **Maps JavaScript API**, **Places API (New)**, and **Geocoding API** with HTTP referrers `http://localhost:8000/*`, `http://127.0.0.1:8000/*`, and `https://bloodconnect-bd-staging.onrender.com/*`.
+   - **Live Local Playwright Verification (`http://127.0.0.1:8000/app/`):** Using `.env`'s `GOOGLE_MAPS_BROWSER_API_KEY` in-memory, `/app/` displayed `"Map and address search are ready."`, returned `10` Places suggestions for `"Mirpur"`, selected `"Mirpur-1, Dhaka, Bangladesh"` (`"Location selected. Review the pin, then confirm."`), toggled `10 km` radius preview (`aria-pressed="true"`), and showed zero Google authorization errors. (Note: Find Donors `/app/` radius/map is a client-side visual preview; server-side donor search remains blood-group + administrative hierarchy. Coordinate persistence to hidden form fields is used on `/app/donor-profile/` and `/app/requests/new/`.)
+3. **Full Verification Suite (latest run):**
+   - `.\.venv\Scripts\python.exe -m pytest --ds=config.settings.test tests -q --tb=short -p no:cacheprovider`: **`388 passed, 1 skipped, 171 warnings, 51 subtests passed in 264.79s (0:04:24)`** (exit `0`).
+   - `manage.py check --settings=config.settings.test`, `makemigrations --check --dry-run --settings=config.settings.test`, `bandit -q -r apps config`, and `git diff --check`: all passed (exit `0`).
 
 ---
 
 ## 12. Remaining Blockers and Recommended Next Steps
 
-1. **Deploy to Render (requires approval):** Trigger a manual deploy of `deployment` in Render Dashboard so live staging receives the schema-aware `/health/ready/` fix (`config/health.py`) and `load_locations --dry-run`.
-2. **Confirm Render `Pre-Deploy Command` (requires approval):** Ensure `python manage.py migrate --noinput` is configured in Render Dashboard for `bloodconnect-bd-staging`.
-3. **Confirm Brevo API Env Vars in Render (requires approval):** Ensure `EMAIL_PROVIDER=brevo_api`, `BREVO_API_KEY`, and `DEFAULT_FROM_EMAIL` are set if outbound verification/reset emails are needed on staging.
-4. **Bangladesh Location Data (BLOCKED):** Reconcile official BBS/HDX hierarchy for 2026 upazilas before importing/activating `locations_location`.
-5. **Free-Tier Limitations:** Phone OTP (no SMS provider) and Celery worker/Beat (`CELERY_BROKER_URL=""`) remain disabled on Render Free.
+1. **Push & Deploy to Render (requires approval):** Push local `deployment` commit and deploy to Render so staging receives Brevo diagnostic logging and `GOOGLE_MAPS_BROWSER_API_KEY` support (`DEBUG=False`).
+2. **Render Environment Variable (requires approval):** Set `GOOGLE_MAPS_BROWSER_API_KEY` in Render Dashboard (`bloodconnect-bd-staging`) with a browser-restricted key allowing `https://bloodconnect-bd-staging.onrender.com/*` and **Maps JavaScript API**, **Places API (New)**, and **Geocoding API**.
+3. **Controlled Authenticated Smoke Tests (manual):** Exercise email verification, password reset inbox receipt, Google OAuth callback, donor profile, blood request creation, and live staging Maps autocomplete after deploy.
+4. **Confirm Render `Pre-Deploy Command` & Logs (Render Dashboard):** Confirm `python manage.py migrate --noinput` and inspect Render runtime/deploy logs in the Render Dashboard.
+5. **Bangladesh Location Data (BLOCKED):** Reconcile official BBS/HDX hierarchy for 2026 upazilas before importing/activating `locations_location`.
+6. **Free-Tier Limitations:** Phone OTP (no SMS provider) and Celery worker/Beat (`CELERY_BROKER_URL=""`) remain disabled on Render Free.

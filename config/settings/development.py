@@ -57,7 +57,6 @@ ACCOUNT_RATE_LIMITS = {
     "confirm_email": _DEVELOPMENT_PER_KEY_RATE_LIMIT,
     "verify_phone": _DEVELOPMENT_PER_IP_AND_KEY_RATE_LIMIT,
 }
-GOOGLE_MAPS_BROWSER_API_KEY = os.environ.get("GOOGLE_MAPS_BROWSER_API_KEY", "").strip()
 ALLOW_MOCK_VERIFICATION = True
 SECRET_KEY = os.environ.get(
     "DJANGO_SECRET_KEY", "django-insecure-local-development-only-not-for-production"

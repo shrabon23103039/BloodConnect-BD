@@ -377,12 +377,21 @@ class DonorSearchTests(TestCase):
         self.assertIn('data-google-maps-api-key="synthetic-restricted-browser-key"', content)
         self.assertEqual(content.count("synthetic-restricted-browser-key"), 1)
 
-    @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="must-not-be-rendered")
-    def test_find_donor_page_does_not_render_browser_key_outside_development(self):
+    @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="")
+    def test_find_donor_page_does_not_render_browser_key_when_unconfigured(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "must-not-be-rendered")
+        self.assertContains(response, 'data-google-maps-api-key=""')
+
+    @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-staging-browser-key")
+    def test_find_donor_page_renders_browser_key_when_configured_without_debug(self):
+        response = self.client.get(reverse("donors:search"))
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertIn('data-google-maps-api-key="synthetic-staging-browser-key"', content)
+        self.assertEqual(content.count("synthetic-staging-browser-key"), 1)
 
     def test_search_is_throttled_per_ip_after_thirty_requests_per_minute(self):
         self.client.logout()

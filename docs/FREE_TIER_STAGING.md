@@ -42,7 +42,7 @@
 - **Periodic/external delivery limitations:** Periodic Beat tasks (`redrive_pending_notifications`) do not run automatically, and `NOTIFICATION_DELIVERY_MODE = "disabled"`.
 - **Email on Render Free (HTTPS API vs blocked SMTP):** Render Free blocks outbound SMTP ports (25, 465, 587). Set `EMAIL_PROVIDER=brevo_api` with `BREVO_API_KEY` and `DEFAULT_FROM_EMAIL` to send verification and password-reset emails over HTTPS (port 443) via the Brevo v3 transactional email API. If neither `EMAIL_PROVIDER=brevo_api` nor `EMAIL_HOST` is configured, `config.settings.free_staging` boots with `DummyBackend` and `ALLOW_MOCK_VERIFICATION = False` (no mock OTP), so email verification/reset fail closed. If `EMAIL_PROVIDER=brevo_api` is set without `BREVO_API_KEY` or `DEFAULT_FROM_EMAIL`, startup fails closed (`ImproperlyConfigured`) and never falls back to `DummyBackend`.
 - **No live SMS provider:** Phone-only registration, phone password reset, and inline secondary phone OTP remain unavailable in staging.
-- **Google Maps / Places:** Disabled when `DEBUG=False`; area search falls back gracefully.
+- **Google Maps / Places:** Enabled when `GOOGLE_MAPS_BROWSER_API_KEY` is configured (works with `DEBUG=False`); otherwise area search falls back gracefully to administrative dropdowns and browser geolocation. Ensure the browser-restricted key enables **Maps JavaScript API**, **Places API (New)**, and **Geocoding API**, with HTTP referrer restrictions including `https://bloodconnect-bd-staging.onrender.com/*` (and `http://localhost:8000/*`, `http://127.0.0.1:8000/*` for local development).
 
 ---
 
@@ -60,6 +60,7 @@ Set in Render (`render-free.yaml`), never in Git:
 - Optional Brevo HTTPS API (recommended for Render Free): `EMAIL_PROVIDER=brevo_api`, `BREVO_API_KEY`, `DEFAULT_FROM_EMAIL`
 - Optional SMTP (blocked on Render Free): `EMAIL_HOST`, `EMAIL_PORT=587`, `EMAIL_USE_TLS=true`, `EMAIL_USE_SSL=false`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`
 - Optional Google OAuth: `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`
+- Optional Google Maps browser key: `GOOGLE_MAPS_BROWSER_API_KEY`
 
 ---
 

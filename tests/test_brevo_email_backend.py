@@ -313,3 +313,60 @@ def test_development_preserves_smtp_when_email_provider_unset():
         env=environment,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_brevo_backend_logs_sanitized_accepted_and_classified_failure_events(caplog):
+    from config.logging import JsonFormatter
+
+    formatter = JsonFormatter()
+    conn_ok = _mock_https_response(status=201, body=b'{"messageId":"<123@brevo.test>"}')
+    backend = BrevoAPIEmailBackend(
+        fail_silently=False,
+        api_key="xkeysib-synthetic-secret-value",
+        api_url="https://api.brevo.com/v3/smtp/email",
+        timeout=10,
+    )
+    msg = EmailMultiAlternatives(
+        subject="Verification code",
+        body="Your code is 654321",
+        from_email="noreply@example.test",
+        to=["user@example.test"],
+    )
+    with (
+        caplog.at_level(logging.INFO, logger="bloodconnect.email"),
+        patch("apps.accounts.email_backends.http.client.HTTPSConnection", return_value=conn_ok),
+    ):
+        assert backend.send_messages([msg]) == 1
+
+    accepted_logs = [
+        json.loads(formatter.format(r))
+        for r in caplog.records
+        if getattr(r, "event", "") == "brevo_email_accepted"
+    ]
+    assert accepted_logs[0]["status_code"] == 201
+    assert accepted_logs[0]["has_message_id"] is True
+    assert "654321" not in json.dumps(accepted_logs[0])
+    assert "user@example.test" not in json.dumps(accepted_logs[0])
+
+    for status_code, expected_category in (
+        (401, "authentication_failed"),
+        (400, "sender_or_payload_rejected"),
+        (429, "rate_limited"),
+        (503, "provider_unavailable"),
+    ):
+        caplog.clear()
+        conn_err = _mock_https_response(status=status_code, body=b'{"message":"detail"}')
+        with (
+            caplog.at_level(logging.WARNING, logger="bloodconnect.email"),
+            patch("apps.accounts.email_backends.http.client.HTTPSConnection", return_value=conn_err),
+        ):
+            with pytest.raises(BrevoEmailDeliveryError):
+                backend.send_messages([msg])
+        failed_logs = [
+            json.loads(formatter.format(r))
+            for r in caplog.records
+            if getattr(r, "event", "") == "brevo_email_delivery_failed"
+        ]
+        assert failed_logs[0]["status_code"] == status_code
+        assert failed_logs[0]["error_category"] == expected_category
+        assert "xkeysib-synthetic-secret-value" not in json.dumps(failed_logs[0])

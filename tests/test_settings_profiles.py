@@ -639,3 +639,85 @@ def test_server_error_template_renders_without_static_manifest(rf, tmp_path):
     assert response.status_code == 500
     assert b"Something went wrong" in response.content
     assert b"/static/" not in response.content
+
+
+def test_google_maps_browser_key_supported_in_development_and_free_staging_without_debug():
+    dev_env = os.environ.copy()
+    dev_env.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.development",
+            "DATABASE_URL": "postgresql://test:test@db:5432/bloodconnect",
+            "GOOGLE_MAPS_BROWSER_API_KEY": "synthetic-browser-key-dev",
+        }
+    )
+    dev_res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "assert settings.GOOGLE_MAPS_BROWSER_API_KEY == 'synthetic-browser-key-dev'",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=dev_env,
+    )
+    assert dev_res.returncode == 0, dev_res.stderr
+
+    staging_env = os.environ.copy()
+    staging_env.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.free_staging",
+            "DJANGO_SECRET_KEY": "synthetic-free-staging-secret",
+            "DJANGO_ALLOWED_HOSTS": "staging.example.test",
+            "DJANGO_CSRF_TRUSTED_ORIGINS": "https://staging.example.test",
+            "DATABASE_URL": "postgresql://user:pass@db.example.test:5432/bcbd?sslmode=require",
+            "REDIS_URL": "rediss://default:pass@redis.example.test:6379/0",
+            "GOOGLE_MAPS_BROWSER_API_KEY": "synthetic-browser-key-staging",
+        }
+    )
+    staging_res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "assert settings.DEBUG is False; "
+            "assert settings.GOOGLE_MAPS_BROWSER_API_KEY == 'synthetic-browser-key-staging'",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=staging_env,
+    )
+    assert staging_res.returncode == 0, staging_res.stderr
+
+    absent_env = dict(staging_env, GOOGLE_MAPS_BROWSER_API_KEY="")
+    absent_res = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "assert settings.GOOGLE_MAPS_BROWSER_API_KEY == ''",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=absent_env,
+    )
+    assert absent_res.returncode == 0, absent_res.stderr
+
+
+@pytest.mark.django_db
+def test_donor_search_passes_google_maps_key_when_configured_even_with_debug_false(client):
+    from django.test import override_settings
+    from django.urls import reverse
+
+    with override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY=""):
+        empty_resp = client.get(reverse("donors:search"))
+        assert empty_resp.status_code == 200
+        assert b'data-google-maps-api-key=""' in empty_resp.content
+
+    with override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-staging-maps-key"):
+        enabled_resp = client.get(reverse("donors:search"))
+        assert enabled_resp.status_code == 200
+        assert b'data-google-maps-api-key="synthetic-staging-maps-key"' in enabled_resp.content

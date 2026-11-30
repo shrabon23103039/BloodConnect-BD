@@ -83,10 +83,8 @@ def donor_search(request):
             "page_obj": page_obj,
             "query_string": urlencode(query_params),
             "invalid_filters": form.is_bound and not form.is_valid(),
-            "google_maps_browser_api_key": (
-                getattr(settings, "GOOGLE_MAPS_BROWSER_API_KEY", "")
-                if settings.DEBUG
-                else ""
+            "google_maps_browser_api_key": getattr(
+                settings, "GOOGLE_MAPS_BROWSER_API_KEY", ""
             ),
         },
     )
@@ -172,10 +170,8 @@ def donor_profile_editor(request):
                 ConsentType.PHONE_SHARE_AFTER_ACCEPT,
                 False,
             ) and phone_verified,
-            "google_maps_browser_api_key": (
-                getattr(settings, "GOOGLE_MAPS_BROWSER_API_KEY", "")
-                if settings.DEBUG
-                else ""
+            "google_maps_browser_api_key": getattr(
+                settings, "GOOGLE_MAPS_BROWSER_API_KEY", ""
             ),
         },
     )

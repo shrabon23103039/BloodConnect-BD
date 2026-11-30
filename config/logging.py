@@ -12,6 +12,8 @@ _EVENTS = {
     "oauth_callback_failed",
     "google_verification_delivery_unavailable",
     "throttle_cache_unavailable",
+    "brevo_email_accepted",
+    "brevo_email_delivery_failed",
     "verification_delivery_failed",
     "password_reset_delivery_failed",
     "password_reset_delivery_result",
@@ -21,6 +23,7 @@ _ERROR_TYPE_EVENTS = {
     "oauth_callback_failed",
     "google_verification_delivery_unavailable",
     "throttle_cache_unavailable",
+    "brevo_email_delivery_failed",
     "verification_delivery_failed",
     "password_reset_delivery_failed",
 }
@@ -43,6 +46,8 @@ class JsonFormatter(logging.Formatter):
         error_type = getattr(record, "error_type", "")
         if not error_type and isinstance(record.exc_info, tuple) and record.exc_info[0] is not None:
             error_type = getattr(record.exc_info[0], "__name__", "")
+        error_category = getattr(record, "error_category", "")
+        has_message_id = getattr(record, "has_message_id", None)
         sanitized_error = getattr(record, "sanitized_error", "")
         message_count = getattr(record, "message_count", None)
         sent_count = getattr(record, "sent_count", None)
@@ -76,6 +81,15 @@ class JsonFormatter(logging.Formatter):
             and len(error_type) <= 80
         ):
             payload["error_type"] = error_type
+        if (
+            normalized_event == "brevo_email_delivery_failed"
+            and isinstance(error_category, str)
+            and error_category.isidentifier()
+            and len(error_category) <= 40
+        ):
+            payload["error_category"] = error_category
+        if normalized_event == "brevo_email_accepted" and isinstance(has_message_id, bool):
+            payload["has_message_id"] = has_message_id
         if event == "password_reset_delivery_failed" and sanitized_error == "Password reset email delivery failed.":
             payload["sanitized_error"] = sanitized_error
         if event == "password_reset_delivery_failed":
@@ -133,6 +147,11 @@ LOGGING = {
         "bloodconnect.verification": {
             "handlers": ["console"],
             "level": "WARNING",
+            "propagate": False,
+        },
+        "bloodconnect.email": {
+            "handlers": ["console"],
+            "level": "INFO",
             "propagate": False,
         },
     },

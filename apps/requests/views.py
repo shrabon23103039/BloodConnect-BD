@@ -24,10 +24,8 @@ def _request_form_context(form, *, creating):
     return {
         "form": form,
         "creating": creating,
-        "google_maps_browser_api_key": (
-            getattr(settings, "GOOGLE_MAPS_BROWSER_API_KEY", "")
-            if settings.DEBUG
-            else ""
+        "google_maps_browser_api_key": getattr(
+            settings, "GOOGLE_MAPS_BROWSER_API_KEY", ""
         ),
     }
 

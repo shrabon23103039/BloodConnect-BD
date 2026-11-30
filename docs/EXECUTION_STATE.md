@@ -2,6 +2,12 @@
 
 # BloodConnect BD — Execution State
 
+## Google Maps Staging Support & Brevo Diagnostics (2026-11-30)
+- Fixed `GOOGLE_MAPS_BROWSER_API_KEY` suppression when `DEBUG=False`: moved `GOOGLE_MAPS_BROWSER_API_KEY` to `config/settings/base.py` (empty default in `test.py`), removed the `if settings.DEBUG` gate in `apps/donors/views.py` and `apps/requests/views.py`, and documented `GOOGLE_MAPS_BROWSER_API_KEY` in `render-free.yaml` and `docs/FREE_TIER_STAGING.md`.
+- Verified live local Playwright Chromium on `http://127.0.0.1:8000/app/` with `.env`'s `GOOGLE_MAPS_BROWSER_API_KEY` loaded in-memory: `"Map and address search are ready."`, 10 Places suggestions for `"Mirpur"`, selected `"Mirpur-1, Dhaka, Bangladesh"`, `10 km` radius preview toggled (`aria-pressed="true"`), zero Google authorization errors. (Find Donors `/app/` radius/map remains a client-side visual preview; coordinate persistence is on `/app/donor-profile/` and `/app/requests/new/`.)
+- Added Brevo HTTP status classification (`authentication_failed`, `sender_or_payload_rejected`, `rate_limited`, `provider_unavailable`, `network_error`) and `brevo_email_accepted` / `brevo_email_delivery_failed` logging in `apps/accounts/email_backends.py` + `config/logging.py`.
+- Full verification passed: `388 passed, 1 skipped, 171 warnings, 51 subtests passed` (`pytest --ds=config.settings.test tests -q --tb=short -p no:cacheprovider`), `manage.py check`, `makemigrations --check --dry-run`, `bandit -q -r apps config`, and `git diff --check`.
+
 ## Staging Stabilization & Neon Migration Verification (2026-11-30)
 - Verified Neon PostgreSQL (`bloodconnect-bd-staging` / `bloodconnect-bd`, PostgreSQL 17.12): 57 applied migrations in `django_migrations`, 30 public tables, 0 pending migrations (`makemigrations --check --dry-run` clean), and expected indexes/constraints including irreversible `connections.0003_conversation_message`.
 - Verified live staging endpoints (`https://bloodconnect-bd-staging.onrender.com`): `/`, `/health/live/`, `/health/ready/`, `/accounts/login/`, `/accounts/register/`, `/accounts/password-reset/`, `/app/`, `/app/location-options/options/DISTRICT/`, `/api/v1/`, `/api/v1/schema/` return `200`, and `POST /accounts/google/login/` redirects (`302`) to Google OAuth with PKCE/state.
