@@ -146,6 +146,28 @@ profiles, 4 blood requests, 9 contact requests, 5 connections and 5
 conversations), plus messages and generic in-app notifications. Blood-group
 labels are discovery labels, not medical eligibility or compatibility decisions.
 
+### Seed a 1,000-user local academic demonstration dataset
+
+For a larger local faculty demonstration (1,000 synthetic users with donor
+profiles, synthetic Bangladesh regional area coordinates, blood requests,
+contact requests, connections, conversations, messages, in-app notifications,
+and consent records), use `seed_local_demo`:
+
+```powershell
+# 1. Dry-run (validates and rolls back all writes)
+docker compose exec -T web python manage.py seed_local_demo --count=1000 --seed=20261207 --dry-run
+
+# 2. Seed local bcbd_dev (idempotent & reproducible)
+docker compose exec -T web python manage.py seed_local_demo --count=1000 --seed=20261207 --confirm-local-demo
+```
+
+Safety & demonstration notes:
+- Runs only under `config.settings.development` (`DEBUG=True`), local PostgreSQL `bcbd_dev`, and local Redis.
+- Docker Compose defaults `EMAIL_BACKEND` to `django.core.mail.backends.locmem.EmailBackend`; seeding suppresses Celery/email/SMS dispatch and creates only in-app `SENT` notification rows.
+- Uses email-only synthetic accounts (`local_demo_user_0001@example.com` through `local_demo_user_1000@example.com`, no real phone numbers, no staff/superuser accounts). Pass `--demo-password "<password>"` when creating accounts if you want a known local login password for the demonstration.
+- Synthetic area-level coordinates are labeled `(Synthetic Demo Area)` and do not activate unapproved `Location` records.
+- Re-running the same command skips existing demo records without deleting user data.
+
 ## Testing and checks
 
 The automated test profile uses an isolated SQLite database, synthetic fixtures, and a local browser for the end-to-end flow; it does not require or migrate the Compose database.

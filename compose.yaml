@@ -7,7 +7,7 @@ x-app-environment: &app-environment
   DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,web
   DATABASE_URL: postgresql://${POSTGRES_USER:-bcbd_dev}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the ignored .env file}@db:5432/${POSTGRES_DB:-bcbd_dev}
   REDIS_URL: redis://redis:6379/0
-  EMAIL_BACKEND: ${EMAIL_BACKEND:-}
+  EMAIL_BACKEND: ${EMAIL_BACKEND:-django.core.mail.backends.locmem.EmailBackend}
 
 x-app: &app
   build:
