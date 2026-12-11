@@ -13,7 +13,7 @@
     {% if not channels %}<p class="mb-0">The donor has not enabled a verified phone or email for sharing on this connection.</p>{% endif %}
   </div>
   <h2 class="h5 mt-4">Request details</h2>
-  <p>{{ connection.contact_request.blood_request.get_blood_group_display }} · {{ connection.contact_request.blood_request.district.name_en }}, {{ connection.contact_request.blood_request.division.name_en }}</p>
+  <p>{{ connection.contact_request.blood_request.get_blood_group_display }} · {% if connection.contact_request.blood_request.district %}{{ connection.contact_request.blood_request.district.name_en }}, {{ connection.contact_request.blood_request.division.name_en }}{% else %}Verified request area{% endif %}</p>
   <a class="btn btn-brand mt-3" href="{% url 'connection_conversation' connection_id=connection.pk %}">Open chat</a>
   <a class="btn btn-link" href="{% url 'connections:outgoing_detail' connection.contact_request_id %}">Back to contact request</a>
 </div></section>

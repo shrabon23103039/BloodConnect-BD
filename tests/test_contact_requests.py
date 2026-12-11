@@ -1326,3 +1326,502 @@ class ContactRequestServiceTests(TestCase):
         throttled = self.client.post(url, payload)
         self.assertEqual(throttled.status_code, 429)
         self.assertEqual(throttled["Retry-After"], "3600")
+
+
+class GeoContactRequestFlowTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.requester = User.objects.create_user(
+            email="geo-req@example.test",
+            password="StrongPass!2026",
+            display_name="Geo Requester",
+        )
+        self.requester.account_status = AccountStatus.ACTIVE
+        self.requester.email_verified_at = timezone.now()
+        self.requester.save(update_fields=["account_status", "email_verified_at"])
+
+        self.donor_user = User.objects.create_user(
+            email="geo-donor@example.test",
+            password="StrongPass!2026",
+            display_name="Geo Donor",
+        )
+        self.donor_user.account_status = AccountStatus.ACTIVE
+        self.donor_user.email_verified_at = timezone.now()
+        self.donor_user.save(update_fields=["account_status", "email_verified_at"])
+
+        self.other_user = User.objects.create_user(
+            email="geo-other@example.test",
+            password="StrongPass!2026",
+            display_name="Other User",
+        )
+        self.other_user.account_status = AccountStatus.ACTIVE
+        self.other_user.email_verified_at = timezone.now()
+        self.other_user.save(update_fields=["account_status", "email_verified_at"])
+
+        from apps.donors.models import DonorAreaLocationSource
+
+        self.geo_donor = DonorProfile.objects.create(
+            user=self.donor_user,
+            blood_group=BloodGroup.B_POSITIVE,
+            donation_area_label="Mirpur Demo Area (Synthetic)",
+            donation_area_latitude="23.80410000",
+            donation_area_longitude="90.36670000",
+            location_source=DonorAreaLocationSource.MAP_PIN,
+            location_confirmed_at=timezone.now(),
+            availability_status=AvailabilityStatus.AVAILABLE,
+            public_alias="Geo B+ Donor",
+            visibility_enabled=True,
+            profile_status=DonorProfileStatus.ACTIVE,
+        )
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="draft-1",
+            granted=True,
+        )
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.DONOR_AREA_STORAGE,
+            policy_version="draft-1",
+            granted=True,
+        )
+        self.blood_request = create_blood_request(
+            user=self.requester,
+            values={
+                "blood_group": BloodGroup.B_POSITIVE,
+                "units_requested": 1,
+                "required_at": timezone.now() + timedelta(days=2),
+                "request_location_label": "Mirpur-1, Dhaka",
+                "request_location_latitude": "23.80410000",
+                "request_location_longitude": "90.36670000",
+                "request_location_source": "MAP_PIN",
+                "request_location_confirmed": True,
+                "urgency": RequestUrgency.URGENT,
+                "public_listing_enabled": True,
+            },
+        )
+        self.blood_request.status = BloodRequestStatus.OPEN
+        self.blood_request.save(update_fields=["status"])
+
+    def test_geo_donor_contact_request_accept_and_chat_flow(self):
+        self.client.force_login(self.requester)
+        create_url = reverse("connections:create")
+        get_resp = self.client.get(create_url, {"donor": str(self.geo_donor.pk)})
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertContains(get_resp, "Geo B+ Donor — Verified donation area")
+        self.assertEqual(get_resp.context["form"].initial["donor_profile"].pk, self.geo_donor.pk)
+
+        post_resp = self.client.post(
+            f"{create_url}?donor={self.geo_donor.pk}",
+            {
+                "donor_profile": str(self.geo_donor.pk),
+                "blood_request": str(self.blood_request.pk),
+                "message": "Need B+ donor near Mirpur.",
+            },
+        )
+        cr = ContactRequest.objects.get(recipient=self.requester, donor_profile=self.geo_donor)
+        self.assertRedirects(
+            post_resp,
+            reverse("connections:outgoing_detail", kwargs={"contact_request_id": cr.pk}),
+        )
+
+        # Duplicate pending request is blocked.
+        dup_resp = self.client.post(
+            create_url,
+            {
+                "donor_profile": str(self.geo_donor.pk),
+                "blood_request": str(self.blood_request.pk),
+                "message": "Duplicate attempt",
+            },
+        )
+        self.assertEqual(dup_resp.status_code, 200)
+        self.assertContains(dup_resp, "already pending")
+
+        # Donor sees incoming request and accepts it.
+        self.client.force_login(self.donor_user)
+        inc_resp = self.client.get(reverse("connections:incoming"))
+        self.assertContains(inc_resp, str(cr.pk))
+        accept_resp = self.client.post(
+            reverse("connections:action", kwargs={"contact_request_id": cr.pk, "action": "accept"})
+        )
+        self.assertEqual(accept_resp.status_code, 302)
+        cr.refresh_from_db()
+        self.assertEqual(cr.status, ContactRequestStatus.ACCEPTED)
+        conn = Connection.objects.get(contact_request=cr)
+
+        # Authorized chat works; unauthorized user is rejected.
+        chat_url = reverse("connection_conversation", kwargs={"connection_id": conn.pk})
+        self.assertEqual(self.client.get(chat_url).status_code, 200)
+        self.client.force_login(self.other_user)
+        self.assertEqual(self.client.get(chat_url).status_code, 404)
+
+    def test_empty_blood_request_shows_guidance_and_self_contact_blocked(self):
+        self.client.force_login(self.donor_user)
+        resp = self.client.get(reverse("connections:create"), {"donor": str(self.geo_donor.pk)})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Create a blood request")
+
+        with self.assertRaisesMessage(ValidationError, "own donor profile"):
+            create_contact_request(
+                recipient=self.donor_user,
+                donor_profile_id=self.geo_donor.pk,
+                blood_request_id=self.blood_request.pk,
+            )
+
+    def test_blood_request_dropdown_filters_eligibility(self):
+        from apps.connections.forms import ContactRequestForm
+        from apps.requests.models import BloodRequest
+
+        # Expired OPEN request owned by requester -> excluded.
+        expired_req = BloodRequest.objects.create(
+            requester=self.requester,
+            blood_group=BloodGroup.B_POSITIVE,
+            units_requested=1,
+            required_at=timezone.now() - timedelta(days=2),
+            request_location_label="Mirpur-1, Dhaka",
+            request_location_latitude="23.80410000",
+            request_location_longitude="90.36670000",
+            request_location_source="MAP_PIN",
+            request_location_confirmed_at=timezone.now() - timedelta(days=3),
+            urgency=RequestUrgency.URGENT,
+            status=BloodRequestStatus.OPEN,
+            created_at=timezone.now() - timedelta(days=3),
+            expires_at=timezone.now() - timedelta(hours=1),
+        )
+        # Closed (FULFILLED) request owned by requester -> excluded.
+        closed_req = create_blood_request(
+            user=self.requester,
+            values={
+                "blood_group": BloodGroup.B_POSITIVE,
+                "units_requested": 1,
+                "required_at": timezone.now() + timedelta(days=2),
+                "request_location_label": "Mirpur-1, Dhaka",
+                "request_location_latitude": "23.80410000",
+                "request_location_longitude": "90.36670000",
+                "request_location_source": "MAP_PIN",
+                "request_location_confirmed": True,
+                "urgency": RequestUrgency.URGENT,
+                "public_listing_enabled": True,
+            },
+        )
+        closed_req.status = BloodRequestStatus.FULFILLED
+        closed_req.save(update_fields=["status"])
+
+        # Another user's OPEN request -> excluded from self.requester's dropdown.
+        other_req = create_blood_request(
+            user=self.other_user,
+            values={
+                "blood_group": BloodGroup.B_POSITIVE,
+                "units_requested": 1,
+                "required_at": timezone.now() + timedelta(days=2),
+                "request_location_label": "Mirpur-1, Dhaka",
+                "request_location_latitude": "23.80410000",
+                "request_location_longitude": "90.36670000",
+                "request_location_source": "MAP_PIN",
+                "request_location_confirmed": True,
+                "urgency": RequestUrgency.URGENT,
+                "public_listing_enabled": True,
+            },
+        )
+        other_req.status = BloodRequestStatus.OPEN
+        other_req.save(update_fields=["status"])
+
+        form = ContactRequestForm(user=self.requester, donor_profile_id=str(self.geo_donor.pk))
+        qs_pks = list(form.fields["blood_request"].queryset.values_list("pk", flat=True))
+        self.assertEqual(qs_pks, [self.blood_request.pk])
+        self.assertNotIn(expired_req.pk, qs_pks)
+        self.assertNotIn(closed_req.pk, qs_pks)
+        self.assertNotIn(other_req.pk, qs_pks)
+
+        # User with no open blood requests sees an empty queryset.
+        empty_form = ContactRequestForm(user=self.donor_user, donor_profile_id=str(self.geo_donor.pk))
+        self.assertEqual(empty_form.fields["blood_request"].queryset.count(), 0)
+
+    def test_contact_request_post_handles_empty_missing_and_invalid_messages(self):
+        self.client.force_login(self.requester)
+        create_url = reverse("connections:create")
+
+        # 1. Invalid >500-char message is rejected with form error, no DB row created.
+        too_long = self.client.post(
+            f"{create_url}?donor={self.geo_donor.pk}",
+            {
+                "donor_profile": str(self.geo_donor.pk),
+                "blood_request": str(self.blood_request.pk),
+                "message": "x" * 501,
+            },
+        )
+        self.assertEqual(too_long.status_code, 200)
+        self.assertEqual(ContactRequest.objects.count(), 0)
+
+        # 2. Empty message POST (cleaned_data['message'] is None) succeeds cleanly.
+        empty_resp = self.client.post(
+            f"{create_url}?donor={self.geo_donor.pk}",
+            {
+                "donor_profile": str(self.geo_donor.pk),
+                "blood_request": str(self.blood_request.pk),
+                "message": "",
+            },
+        )
+        cr = ContactRequest.objects.get()
+        self.assertIsNone(cr.message)
+        self.assertRedirects(
+            empty_resp,
+            reverse("connections:outgoing_detail", kwargs={"contact_request_id": cr.pk}),
+        )
+
+        # 3. Repeated submission does not create a duplicate ContactRequest.
+        dup_resp = self.client.post(
+            f"{create_url}?donor={self.geo_donor.pk}",
+            {
+                "donor_profile": str(self.geo_donor.pk),
+                "blood_request": str(self.blood_request.pk),
+            },
+        )
+        self.assertEqual(dup_resp.status_code, 200)
+        self.assertContains(dup_resp, "already pending")
+        self.assertEqual(ContactRequest.objects.count(), 1)
+
+        # 4. Direct service call with message=None and non-string validation.
+        cr.delete()
+        with self.assertRaises(ValidationError):
+            create_contact_request(
+                recipient=self.requester,
+                donor_profile_id=self.geo_donor.pk,
+                blood_request_id=self.blood_request.pk,
+                message=123,
+            )
+        direct_cr = create_contact_request(
+            recipient=self.requester,
+            donor_profile_id=self.geo_donor.pk,
+            blood_request_id=self.blood_request.pk,
+            message=None,
+        )
+        self.assertIsNone(direct_cr.message)
+        self.assertEqual(ContactRequest.objects.count(), 1)
+
+
+class IntegrityAndIncrementalChatTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.requester = User.objects.create_user(
+            email="integ-req@example.test",
+            password="StrongPass!2026",
+            display_name="Integrity Requester",
+        )
+        self.requester.account_status = AccountStatus.ACTIVE
+        self.requester.email_verified_at = timezone.now()
+        self.requester.save(update_fields=["account_status", "email_verified_at"])
+
+        self.donor_user = User.objects.create_user(
+            email="integ-donor@example.test",
+            password="StrongPass!2026",
+            display_name="Integrity Donor",
+        )
+        self.donor_user.account_status = AccountStatus.ACTIVE
+        self.donor_user.email_verified_at = timezone.now()
+        self.donor_user.save(update_fields=["account_status", "email_verified_at"])
+
+        from apps.donors.models import DonorAreaLocationSource
+
+        self.donor_profile = DonorProfile.objects.create(
+            user=self.donor_user,
+            blood_group=BloodGroup.O_POSITIVE,
+            donation_area_label="Mirpur Demo Area",
+            donation_area_latitude="23.80410000",
+            donation_area_longitude="90.36670000",
+            location_source=DonorAreaLocationSource.MAP_PIN,
+            location_confirmed_at=timezone.now(),
+            availability_status=AvailabilityStatus.AVAILABLE,
+            visibility_enabled=True,
+            profile_status=DonorProfileStatus.ACTIVE,
+        )
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="draft-1",
+            granted=True,
+        )
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.DONOR_AREA_STORAGE,
+            policy_version="draft-1",
+            granted=True,
+        )
+        self.blood_request = create_blood_request(
+            user=self.requester,
+            values={
+                "blood_group": BloodGroup.O_POSITIVE,
+                "units_requested": 1,
+                "required_at": timezone.now() + timedelta(days=2),
+                "request_location_label": "Mirpur-1, Dhaka",
+                "request_location_latitude": "23.80410000",
+                "request_location_longitude": "90.36670000",
+                "request_location_source": "MAP_PIN",
+                "request_location_confirmed": True,
+                "urgency": RequestUrgency.URGENT,
+                "public_listing_enabled": True,
+            },
+        )
+        self.blood_request.status = BloodRequestStatus.OPEN
+        self.blood_request.save(update_fields=["status"])
+
+    def test_duplicate_user_and_donor_profile_rejected_at_db_level(self):
+        with self.assertRaises(ValidationError):
+            User.objects.create_user(
+                email="INTEG-REQ@EXAMPLE.TEST",
+                password="StrongPass!2026",
+                display_name="Duplicate Email",
+            )
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                User.objects.bulk_create(
+                    [User(email="integ-req@example.test", display_name="Raw Dup Email")]
+                )
+
+        phone_user = User.objects.create_user(
+            phone_e164="01711112222",
+            password="StrongPass!2026",
+            display_name="Phone User",
+        )
+        self.assertEqual(phone_user.phone_e164, "+8801711112222")
+        with self.assertRaises(ValidationError):
+            User.objects.create_user(
+                phone_e164="+8801711112222",
+                password="StrongPass!2026",
+                display_name="Duplicate Phone",
+            )
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                User.objects.bulk_create(
+                    [User(phone_e164="+8801711112222", display_name="Raw Dup Phone")]
+                )
+
+        with self.assertRaises(ValidationError):
+            DonorProfile.objects.create(
+                user=self.donor_user,
+                blood_group=BloodGroup.A_POSITIVE,
+            )
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                DonorProfile.objects.bulk_create(
+                    [DonorProfile(user=self.donor_user, blood_group=BloodGroup.A_POSITIVE)]
+                )
+
+    def test_repeated_acceptance_idempotent_and_incremental_messages_api(self):
+        cr = create_contact_request(
+            recipient=self.requester,
+            donor_profile_id=self.donor_profile.pk,
+            blood_request_id=self.blood_request.pk,
+            message="Hello",
+        )
+        accepted = transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=cr.pk,
+            target_status=ContactRequestStatus.ACCEPTED,
+        )
+        repeated = transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=cr.pk,
+            target_status=ContactRequestStatus.ACCEPTED,
+        )
+        self.assertEqual(accepted.pk, repeated.pk)
+        self.assertEqual(Connection.objects.filter(contact_request=cr).count(), 1)
+        conn = Connection.objects.get(contact_request=cr)
+        self.assertEqual(Conversation.objects.filter(connection=conn).count(), 1)
+
+        with self.assertRaises(ValidationError):
+            transition_contact_request(
+                user=self.donor_user,
+                contact_request_id=cr.pk,
+                target_status=ContactRequestStatus.DECLINED,
+            )
+
+        m1 = send_conversation_message(user=self.requester, connection_id=conn.pk, body="First")
+        m2 = send_conversation_message(user=self.donor_user, connection_id=conn.pk, body="Second")
+        m3 = send_conversation_message(user=self.requester, connection_id=conn.pk, body="Third")
+
+        self.client.force_login(self.requester)
+        api_url = reverse("api_v1:connection_messages", args=[conn.pk])
+        inc_resp = self.client.get(api_url, {"after": str(m1.pk)})
+        self.assertEqual(inc_resp.status_code, 200)
+        bodies = [row["body"] for row in inc_resp.json()["results"]]
+        self.assertEqual(bodies, ["Second", "Third"])
+
+        bad_after = self.client.get(api_url, {"after": "not-a-uuid"})
+        self.assertEqual(bad_after.status_code, 400)
+
+    def test_message_idempotency_key_and_accepted_contact_visibility(self):
+        import uuid
+
+        cr = create_contact_request(
+            recipient=self.requester,
+            donor_profile_id=self.donor_profile.pk,
+            blood_request_id=self.blood_request.pk,
+            message="Hello",
+        )
+        transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=cr.pk,
+            target_status=ContactRequestStatus.ACCEPTED,
+        )
+        conn = Connection.objects.get(contact_request=cr)
+
+        # Contact details hidden when consent not granted; connection_detail renders geo-only request cleanly.
+        self.client.force_login(self.requester)
+        detail_url = reverse("connection_detail", kwargs={"connection_id": conn.pk})
+        detail_before = self.client.get(detail_url)
+        self.assertEqual(detail_before.status_code, 200)
+        self.assertContains(detail_before, "Verified request area")
+        self.assertNotContains(detail_before, self.donor_user.email)
+
+        # Grant email sharing consent + profile preference -> email becomes visible on connection_detail.
+        self.donor_profile.share_email_after_accept = True
+        self.donor_profile.save(update_fields=["share_email_after_accept"])
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.EMAIL_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
+        detail_after = self.client.get(detail_url)
+        self.assertContains(detail_after, self.donor_user.email)
+
+        # Revoke email sharing consent -> email is hidden again.
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.EMAIL_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=False,
+        )
+        detail_revoked = self.client.get(detail_url)
+        self.assertNotContains(detail_revoked, self.donor_user.email)
+
+        # Unauthorized user cannot access connection_detail.
+        other = User.objects.create_user(
+            email="integ-other@example.test",
+            password="StrongPass!2026",
+            display_name="Other",
+        )
+        other.account_status = AccountStatus.ACTIVE
+        other.save(update_fields=["account_status"])
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(detail_url).status_code, 403)
+
+        # Message idempotency key prevents duplicate messages on retry.
+        self.client.force_login(self.requester)
+        api_url = reverse("api_v1:connection_messages", args=[conn.pk])
+        idem_key = str(uuid.uuid4())
+        r1 = self.client.post(
+            api_url,
+            data={"body": "Idempotent message", "idempotency_key": idem_key},
+            content_type="application/json",
+        )
+        r2 = self.client.post(
+            api_url,
+            data={"body": "Idempotent message", "idempotency_key": idem_key},
+            content_type="application/json",
+        )
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(r2.status_code, 201)
+        self.assertEqual(r1.json()["id"], r2.json()["id"])
+        self.assertEqual(Message.objects.filter(conversation__connection=conn).count(), 1)

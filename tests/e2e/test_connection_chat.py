@@ -379,3 +379,126 @@ def test_requester_and_donor_complete_contact_chat_and_notification_workflow(liv
         donor_context.close()
         requester_context.close()
         browser.close()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_chat_polling_updates_without_duplicates_and_recovers_from_network_error(live_server):
+    cache.clear()
+    division = Location.objects.create(
+        name_en="Poll synthetic division",
+        level=LocationLevel.DIVISION,
+        source_name="Synthetic browser fixture",
+        source_version="synthetic-v1",
+    )
+    district = Location.objects.create(
+        name_en="Poll synthetic district",
+        level=LocationLevel.DISTRICT,
+        parent=division,
+        source_name="Synthetic browser fixture",
+        source_version="synthetic-v1",
+    )
+    requester_password = "Synthetic-Poll-Requester!947"
+    donor_password = "Synthetic-Poll-Donor!947"
+    requester = User.objects.create_user(
+        email="poll-req@example.test",
+        password=requester_password,
+        display_name="Poll Requester",
+    )
+    requester.account_status = AccountStatus.ACTIVE
+    requester.save(update_fields=["account_status", "updated_at"])
+
+    donor_user = User.objects.create_user(
+        email="poll-donor@example.test",
+        password=donor_password,
+        display_name="Poll Donor",
+    )
+    donor_user.account_status = AccountStatus.ACTIVE
+    donor_user.save(update_fields=["account_status", "updated_at"])
+
+    donor_profile = DonorProfile.objects.create(
+        user=donor_user,
+        blood_group=BloodGroup.B_POSITIVE,
+        division=division,
+        district=district,
+        availability_status=AvailabilityStatus.AVAILABLE,
+        visibility_enabled=True,
+        profile_status=DonorProfileStatus.ACTIVE,
+    )
+    record_consent(
+        user=donor_user,
+        consent_type=ConsentType.DONOR_DISCOVERY,
+        policy_version="draft-1",
+        granted=True,
+    )
+    blood_request = create_blood_request(
+        user=requester,
+        values={
+            "blood_group": BloodGroup.B_POSITIVE,
+            "units_requested": 1,
+            "required_at": timezone.now() + timedelta(days=2),
+            "division": division,
+            "district": district,
+            "urgency": RequestUrgency.URGENT,
+            "public_listing_enabled": True,
+        },
+        publish=True,
+    )
+    cr = create_contact_request(
+        recipient=requester,
+        donor_profile_id=donor_profile.pk,
+        blood_request_id=blood_request.pk,
+    )
+    transition_contact_request(
+        user=donor_user,
+        contact_request_id=cr.pk,
+        target_status=ContactRequestStatus.ACCEPTED,
+    )
+    connection = Connection.objects.get(contact_request=cr)
+    send_conversation_message(user=requester, connection_id=connection.pk, body="Initial poll message")
+
+    chat_url = reverse("connection_conversation", kwargs={"connection_id": connection.pk})
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1366, "height": 900})
+        page.set_default_timeout(10_000)
+        page.goto(f"{live_server.url}{reverse('accounts:login')}", wait_until="domcontentloaded")
+        page.locator("input[name='username']").fill(requester.email)
+        page.locator("input[name='password']").fill(requester_password)
+        page.get_by_role("button", name="Sign in").click()
+        expect(page).to_have_url(f"{live_server.url}/")
+
+        page.goto(f"{live_server.url}{chat_url}", wait_until="domcontentloaded")
+        expect(page.get_by_text("Initial poll message", exact=True)).to_be_visible()
+
+        # Donor sends a reply in a worker thread; requester page receives it via automatic polling.
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(
+                send_conversation_message,
+                user=donor_user,
+                connection_id=connection.pk,
+                body="Auto-polled reply",
+            ).result()
+        expect(page.get_by_text("Auto-polled reply", exact=True)).to_be_visible(timeout=8_000)
+        expect(page.get_by_text("Auto-polled reply", exact=True)).to_have_count(1)
+
+        # Simulate transient network error during polling, then recover.
+        def abort_poll(route):
+            route.abort()
+
+        page.route("**/api/v1/connections/*/messages/*", abort_poll)
+        expect(page.locator("[data-chat-status]")).to_contain_text("Connection interrupted", timeout=8_000)
+        page.unroute("**/api/v1/connections/*/messages/*", abort_poll)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(
+                send_conversation_message,
+                user=donor_user,
+                connection_id=connection.pk,
+                body="Recovered poll message",
+            ).result()
+        expect(page.get_by_text("Recovered poll message", exact=True)).to_be_visible(timeout=12_000)
+        expect(page.get_by_text("Initial poll message", exact=True)).to_have_count(1)
+        expect(page.get_by_text("Auto-polled reply", exact=True)).to_have_count(1)
+        browser.close()

@@ -28,7 +28,7 @@ class ContactRequestForm(forms.ModelForm):
 
     def __init__(self, *args, user, donor_profile_id=None, **kwargs):
         super().__init__(*args, **kwargs)
-        donors = DonorProfile.objects.discoverable().select_related(
+        donors = DonorProfile.objects.contactable().select_related(
             "district", "division"
         )
         self.fields["donor_profile"].queryset = donors.order_by(
@@ -53,4 +53,5 @@ class ContactRequestForm(forms.ModelForm):
     @staticmethod
     def _donor_label(profile):
         alias = profile.public_alias or "Blood donor"
-        return f"{alias} — {profile.district.name_en}"
+        area = profile.district.name_en if profile.district else "Verified donation area"
+        return f"{alias} — {area}"

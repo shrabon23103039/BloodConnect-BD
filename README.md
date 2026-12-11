@@ -168,6 +168,29 @@ Safety & demonstration notes:
 - Synthetic area-level coordinates are labeled `(Synthetic Demo Area)` and do not activate unapproved `Location` records.
 - Re-running the same command skips existing demo records without deleting user data.
 
+#### Dhaka Metropolitan approval-to-chat scenario (`--include-dhaka-chat-demo`)
+
+To add the dedicated Dhaka Metropolitan requester-to-donor approval and chat demonstration (`dhaka_requester@example.com`, `dhaka_donor@example.com`, 10 Dhaka area donors across Mirpur, Dhanmondi, Uttara, Mohammadpur, Gulshan, Banani, Badda, Rampura, Motijheel, and Jatrabari, an open `B+` request, and one pending contact request):
+
+```powershell
+docker compose exec -T web python manage.py seed_local_demo --count=1000 --seed=20261207 --include-dhaka-chat-demo --demo-password "<local-demo-password>" --confirm-local-demo
+```
+
+Demonstration sequence (`http://localhost:8000`):
+1. Log in at `/accounts/login/` as `dhaka_requester@example.com` with your `--demo-password`.
+2. Open donor discovery at `/app/`.
+3. Search `B+` near `Mirpur, Dhaka`.
+4. Click **Request contact** on a donor card (`/app/contact-requests/new/?donor=<uuid>`).
+5. Select the published `B+` blood request.
+6. Submit the pending contact request.
+7. Log out (`/accounts/logout/`).
+8. Log in at `/accounts/login/` as `dhaka_donor@example.com`.
+9. Open incoming contact requests at `/app/contact-requests/incoming/`.
+10. Approve (**Accept**) the pending request.
+11. Open the created connection/chat at `/app/connections/chat/`.
+12. Log out and log back in as `dhaka_requester@example.com`.
+13. Open `/app/connections/chat/` and verify the conversation and exchanged messages.
+
 ## Testing and checks
 
 The automated test profile uses an isolated SQLite database, synthetic fixtures, and a local browser for the end-to-end flow; it does not require or migrate the Compose database.

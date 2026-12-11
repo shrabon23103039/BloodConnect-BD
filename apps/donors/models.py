@@ -244,6 +244,50 @@ class DonorProfileQuerySet(models.QuerySet):
             .filter(current_discovery_consent=True)
         )
 
+    def contactable(self):
+        """Return donors eligible for contact via administrative or geographic discovery."""
+        from apps.governance.models import ConsentRecord, ConsentType
+
+        latest_discovery_consent = (
+            ConsentRecord.objects.filter(
+                user_id=OuterRef("user_id"),
+                consent_type=ConsentType.DONOR_DISCOVERY,
+            )
+            .order_by("-captured_at", "-id")
+            .values("granted")[:1]
+        )
+        latest_area_consent = (
+            ConsentRecord.objects.filter(
+                user_id=OuterRef("user_id"),
+                consent_type=ConsentType.DONOR_AREA_STORAGE,
+            )
+            .order_by("-captured_at", "-id")
+            .values("granted")[:1]
+        )
+        geo_eligible_pks = (
+            self.filter(
+                user__account_status=AccountStatus.ACTIVE,
+                profile_status=DonorProfileStatus.ACTIVE,
+                availability_status=AvailabilityStatus.AVAILABLE,
+                visibility_enabled=True,
+                donation_area_latitude__isnull=False,
+                donation_area_longitude__isnull=False,
+                location_confirmed_at__isnull=False,
+            )
+            .annotate(
+                current_discovery_consent=Subquery(latest_discovery_consent),
+                current_area_consent=Subquery(latest_area_consent),
+            )
+            .filter(
+                current_discovery_consent=True,
+                current_area_consent=True,
+            )
+            .values("pk")
+        )
+        return self.filter(
+            Q(pk__in=self.discoverable().values("pk")) | Q(pk__in=geo_eligible_pks)
+        )
+
 
 class BloodGroup(models.TextChoices):
     A_POSITIVE = "A+", "A+"

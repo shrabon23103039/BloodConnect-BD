@@ -18,10 +18,15 @@
         <h1 id="connection-chat-heading">Conversation</h1>
         <p class="connection-chat__intro">Private text chat for coordinating this request.</p>
       </div>
-      <button class="btn btn-outline-brand connection-chat__refresh"
-              type="button" data-chat-refresh>
-        Refresh messages
-      </button>
+      <div class="d-flex flex-wrap gap-2">
+        {% if connection.contact_request.recipient_id == user.pk %}
+          <a class="btn btn-outline-brand" href="{% url 'connection_detail' connection_id=connection.pk %}">Contact methods</a>
+        {% endif %}
+        <button class="btn btn-outline-brand connection-chat__refresh"
+                type="button" data-chat-refresh>
+          Refresh messages
+        </button>
+      </div>
     </header>
 
     <p class="connection-chat__status" role="status" aria-live="polite"

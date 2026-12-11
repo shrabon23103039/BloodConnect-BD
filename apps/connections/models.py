@@ -160,6 +160,7 @@ class Message(models.Model):
         related_name="connection_messages",
     )
     body = models.CharField(max_length=2000)
+    idempotency_key = models.UUIDField(null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
@@ -174,6 +175,11 @@ class Message(models.Model):
             models.CheckConstraint(
                 condition=~Q(body=""),
                 name="chat_message_body_nonempty",
+            ),
+            models.UniqueConstraint(
+                fields=["conversation", "author", "idempotency_key"],
+                condition=Q(idempotency_key__isnull=False),
+                name="chat_message_idempotency_uniq",
             ),
         ]
 

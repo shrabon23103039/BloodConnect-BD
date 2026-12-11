@@ -68,9 +68,11 @@ class ConnectionReadSerializer(serializers.Serializer):
 
 
 class ConversationMessageWriteSerializer(serializers.ModelSerializer):
+    idempotency_key = serializers.UUIDField(required=False, allow_null=True, write_only=True)
+
     class Meta:
         model = Message
-        fields = ("body",)
+        fields = ("body", "idempotency_key")
         extra_kwargs = {
             "body": {
                 "write_only": True,
@@ -79,7 +81,7 @@ class ConversationMessageWriteSerializer(serializers.ModelSerializer):
         }
 
     def validate(self, attrs):
-        unknown_fields = set(self.initial_data.keys()) - {"body"}
+        unknown_fields = set(self.initial_data.keys()) - {"body", "idempotency_key"}
         if unknown_fields:
             raise serializers.ValidationError(
                 {"non_field_errors": ["Only a text body is accepted."]}

@@ -71,7 +71,7 @@ def create_contact_request(*, recipient, donor_profile_id, blood_request_id, mes
     recipient = _active_user(recipient)
     try:
         donor = (
-            DonorProfile.objects.discoverable()
+            DonorProfile.objects.contactable()
             .select_for_update(of=("self",))
             .get(pk=donor_profile_id)
         )
@@ -104,6 +104,10 @@ def create_contact_request(*, recipient, donor_profile_id, blood_request_id, mes
     if expires_at <= now:
         raise ValidationError("This blood request is no longer accepting contact requests.")
 
+    if message is not None and not isinstance(message, str):
+        raise ValidationError({"message": "Message must be text."})
+    normalized_message = (message or "").strip() or None
+
     try:
         # Keep the savepoint so a concurrent insert can be translated to the
         # same user-facing duplicate error without breaking the outer transaction.
@@ -112,7 +116,7 @@ def create_contact_request(*, recipient, donor_profile_id, blood_request_id, mes
                 recipient=recipient,
                 donor_profile=donor,
                 blood_request=blood_request,
-                message=message.strip() or None,
+                message=normalized_message,
                 status=ContactRequestStatus.PENDING,
                 expires_at=expires_at,
             )
@@ -309,6 +313,7 @@ def send_conversation_message(
     user: AbstractBaseUser,
     connection_id: UUID | str,
     body: str,
+    idempotency_key: UUID | str | None = None,
 ) -> Message:
     """Create a bounded text message while the accepted request remains active."""
     actor, connection = _authorized_conversation_connection(
@@ -335,11 +340,32 @@ def send_conversation_message(
         conversation = Conversation.objects.select_for_update().get(connection=connection)
     except Conversation.DoesNotExist as error:
         raise ValidationError("This conversation is unavailable.") from error
-    message = Message.objects.create(
-        conversation=conversation,
-        author=actor,
-        body=body,
-    )
+    if idempotency_key is not None:
+        existing = Message.objects.filter(
+            conversation=conversation,
+            author=actor,
+            idempotency_key=idempotency_key,
+        ).first()
+        if existing is not None:
+            return existing
+    try:
+        with transaction.atomic():
+            message = Message.objects.create(
+                conversation=conversation,
+                author=actor,
+                body=body,
+                idempotency_key=idempotency_key,
+            )
+    except IntegrityError:
+        if idempotency_key is not None:
+            existing = Message.objects.filter(
+                conversation=conversation,
+                author=actor,
+                idempotency_key=idempotency_key,
+            ).first()
+            if existing is not None:
+                return existing
+        raise
     notify_new_connection_message(message=message)
     return message
 

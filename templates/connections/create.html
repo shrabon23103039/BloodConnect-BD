@@ -6,6 +6,12 @@
   <p class="eyebrow">Contact request</p>
   <h1>Ask a potential donor to connect</h1>
   <p>The donor chooses whether to accept. Their phone number and email stay private unless they accept and have chosen to share a channel.</p>
+  {% if not form.fields.blood_request.queryset.exists %}
+    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
+      <span>You need an open, non-expired blood request before sending a contact request.</span>
+      <a class="btn btn-sm btn-outline-brand" href="{% url 'requests:create' %}">Create a blood request</a>
+    </div>
+  {% endif %}
   <form method="post" class="card card-body">
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}

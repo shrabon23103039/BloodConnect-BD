@@ -1,5 +1,7 @@
 """Paginated API resource endpoints backed by existing domain services."""
 
+from uuid import UUID
+
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
@@ -428,6 +430,18 @@ class ConnectionMessagesApiView(APIView):
     def get(self, request, connection_id):
         conversation = _get_conversation_for_api_participant(request, connection_id)
         messages = conversation.messages.order_by("created_at", "id")
+        after_raw = (request.query_params.get("after") or "").strip()
+        if after_raw:
+            try:
+                after_uuid = UUID(after_raw)
+            except ValueError as error:
+                raise ValidationError({"after": "Enter a valid message ID."}) from error
+            anchor = conversation.messages.filter(pk=after_uuid).only("id", "created_at").first()
+            if anchor is not None:
+                messages = messages.filter(
+                    Q(created_at__gt=anchor.created_at)
+                    | Q(created_at=anchor.created_at, id__gt=anchor.pk)
+                )
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(messages, request, view=self)
         serialized = ConversationMessageReadSerializer(
@@ -457,6 +471,7 @@ class ConnectionMessagesApiView(APIView):
                 user=request.user,
                 connection_id=connection_id,
                 body=serializer.validated_data["body"],
+                idempotency_key=serializer.validated_data.get("idempotency_key"),
             )
         except DjangoPermissionDenied as error:
             raise NotFound("Conversation not found.") from error

@@ -13,12 +13,32 @@
   const input = root.querySelector("[data-chat-input]");
   const sendButton = root.querySelector("[data-chat-send]");
   const pageSize = 20;
+  const basePollIntervalMs = 4000;
+  const maxPollIntervalMs = 12000;
   let currentPage = 1;
   let requestInProgress = false;
+  let pollTimerId = null;
+  let consecutivePollErrors = 0;
 
   const clearMessages = () => {
     while (messages.firstChild) messages.removeChild(messages.firstChild);
   };
+
+  const getDisplayedMessageIds = () => new Set(
+    Array.from(
+      messages.querySelectorAll("[data-message-id]"),
+      (item) => item.dataset.messageId,
+    ),
+  );
+
+  const getLatestMessageId = () => {
+    const items = messages.querySelectorAll("[data-message-id]");
+    return items.length > 0 ? items[items.length - 1].dataset.messageId : null;
+  };
+
+  const isNearBottom = () => (
+    messages.scrollHeight - messages.scrollTop - messages.clientHeight < 60
+  );
 
   const showError = (text) => {
     error.textContent = text;
@@ -64,15 +84,74 @@
     return item;
   };
 
-  const getPage = async (pageNumber) => {
+  const getPage = async (pageNumber, afterId = null) => {
     const url = new URL(apiUrl, window.location.origin);
     url.searchParams.set("page", String(pageNumber));
+    if (afterId) {
+      url.searchParams.set("after", afterId);
+    }
     const response = await fetch(url, {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
     if (!response.ok) throw new Error("history");
     return response.json();
+  };
+
+  const stopPolling = () => {
+    if (pollTimerId !== null) {
+      window.clearTimeout(pollTimerId);
+      pollTimerId = null;
+    }
+  };
+
+  const scheduleNextPoll = () => {
+    stopPolling();
+    if (document.hidden) return;
+    const delay = Math.min(
+      maxPollIntervalMs,
+      basePollIntervalMs * (2 ** consecutivePollErrors),
+    );
+    pollTimerId = window.setTimeout(pollNewMessages, delay);
+  };
+
+  const pollNewMessages = async () => {
+    if (document.hidden) return;
+    if (requestInProgress) {
+      scheduleNextPoll();
+      return;
+    }
+
+    const latestId = getLatestMessageId();
+    if (!latestId) {
+      await updateHistory();
+      scheduleNextPoll();
+      return;
+    }
+
+    requestInProgress = true;
+    try {
+      const data = await getPage(1, latestId);
+      consecutivePollErrors = 0;
+      clearError();
+      const displayedIds = getDisplayedMessageIds();
+      const newItems = (data.results || []).filter((msg) => !displayedIds.has(msg.id));
+      if (newItems.length > 0) {
+        const shouldAutoScroll = isNearBottom();
+        newItems.forEach((msg) => messages.appendChild(renderMessage(msg)));
+        empty.hidden = true;
+        status.textContent = "Live updates active.";
+        if (shouldAutoScroll) {
+          messages.scrollTop = messages.scrollHeight;
+        }
+      }
+    } catch {
+      consecutivePollErrors = Math.min(3, consecutivePollErrors + 1);
+      status.textContent = "Connection interrupted. Retrying…";
+    } finally {
+      requestInProgress = false;
+      scheduleNextPoll();
+    }
   };
 
   const updateHistory = async () => {
@@ -156,6 +235,16 @@
   olderButton.addEventListener("click", loadOlder);
 
   if (form) {
+    let pendingIdempotencyKey = null;
+    const generateIdempotencyKey = () => {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+      }
+      return null;
+    };
+    input.addEventListener("input", () => {
+      pendingIdempotencyKey = null;
+    });
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       if (requestInProgress) return;
@@ -173,12 +262,18 @@
       }
 
       const token = form.querySelector("[name=csrfmiddlewaretoken]");
+      if (!pendingIdempotencyKey) {
+        pendingIdempotencyKey = generateIdempotencyKey();
+      }
       requestInProgress = true;
       sendButton.disabled = true;
       clearError();
       status.textContent = "Sending message…";
 
       try {
+        const payload = pendingIdempotencyKey
+          ? { body, idempotency_key: pendingIdempotencyKey }
+          : { body };
         const response = await fetch(apiUrl, {
           method: "POST",
           credentials: "same-origin",
@@ -187,7 +282,7 @@
             "Content-Type": "application/json",
             "X-CSRFToken": token ? token.value : "",
           },
-          body: JSON.stringify({ body }),
+          body: JSON.stringify(payload),
         });
         if (!response.ok) {
           showError("Message could not be sent. It may be read-only now; your text is preserved.");
@@ -196,6 +291,7 @@
         }
 
         const sentMessage = await response.json();
+        pendingIdempotencyKey = null;
         input.value = "";
         messages.appendChild(renderMessage(sentMessage));
         empty.hidden = true;
@@ -214,5 +310,15 @@
     });
   }
 
-  updateHistory();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      stopPolling();
+    } else {
+      pollNewMessages();
+    }
+  });
+  window.addEventListener("pagehide", stopPolling);
+  window.addEventListener("beforeunload", stopPolling);
+
+  updateHistory().then(scheduleNextPoll);
 })();
