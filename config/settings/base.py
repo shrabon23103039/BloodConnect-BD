@@ -84,6 +84,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.notifications.tasks.redrive_pending_notifications",
         "schedule": 60.0,
     },
+    "expire-due-blood-requests-every-5-minutes": {
+        "task": "apps.requests.tasks.expire_due_blood_requests_task",
+        "schedule": 300.0,
+    },
 }
 
 INSTALLED_APPS = [

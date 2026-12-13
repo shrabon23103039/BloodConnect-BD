@@ -1,6 +1,9 @@
 """Bounded, idempotent notification worker tasks."""
 
+import logging
+
 from celery import shared_task
+from celery.exceptions import SoftTimeLimitExceeded
 from django.db import OperationalError, transaction
 from kombu.exceptions import OperationalError as BrokerOperationalError
 
@@ -16,6 +19,8 @@ from apps.notifications.models import (
     Notification,
     NotificationChannel,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @shared_task(
@@ -83,10 +88,58 @@ def process_notification(self, notification_id):
         )
     except TransientNotificationDeliveryError as error:
         if self.request.retries >= self.max_retries:
+            logger.error(
+                "Notification delivery failed permanently after max retries.",
+                extra={
+                    "notification_id": str(notification_id),
+                    "channel": delivery["channel"],
+                    "error_type": type(error).__name__,
+                },
+            )
             _mark_delivery_failed(notification_id)
             return "failed"
+        logger.warning(
+            "Notification delivery transient failure; scheduling retry.",
+            extra={
+                "notification_id": str(notification_id),
+                "channel": delivery["channel"],
+                "retry": self.request.retries + 1,
+                "max_retries": self.max_retries,
+                "error_type": type(error).__name__,
+            },
+        )
         raise self.retry(exc=error, countdown=min(5 * (2**self.request.retries), 60))
-    except PermanentNotificationDeliveryError:
+    except SoftTimeLimitExceeded as error:
+        if self.request.retries >= self.max_retries:
+            logger.error(
+                "Notification delivery timed out after max retries.",
+                extra={
+                    "notification_id": str(notification_id),
+                    "channel": delivery["channel"],
+                    "error_type": type(error).__name__,
+                },
+            )
+            _mark_delivery_failed(notification_id)
+            return "failed"
+        logger.warning(
+            "Notification delivery soft time limit exceeded; scheduling retry.",
+            extra={
+                "notification_id": str(notification_id),
+                "channel": delivery["channel"],
+                "retry": self.request.retries + 1,
+                "max_retries": self.max_retries,
+            },
+        )
+        raise self.retry(exc=error, countdown=min(5 * (2**self.request.retries), 60))
+    except PermanentNotificationDeliveryError as error:
+        logger.error(
+            "Notification delivery failed permanently.",
+            extra={
+                "notification_id": str(notification_id),
+                "channel": delivery["channel"],
+                "error_type": type(error).__name__,
+            },
+        )
         _mark_delivery_failed(notification_id)
         return "failed"
 
