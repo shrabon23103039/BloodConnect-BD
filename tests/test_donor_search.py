@@ -545,3 +545,19 @@ class GeographicDonorSearchTests(TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertTrue(resp.context["invalid_filters"], msg=f"Expected invalid_filters for {params}")
             self.assertEqual(resp.context["page_obj"].paginator.count, 0)
+
+    def test_geo_coordinate_partial_index_and_query_count(self):
+        from apps.donors.models import DonorProfile
+
+        index_names = {idx.name for idx in DonorProfile._meta.indexes}
+        self.assertIn("donors_geo_coords_idx", index_names)
+
+        d1 = self._make_geo_donor(latitude="23.80420000", longitude="90.36670000")
+        d2 = self._make_geo_donor(latitude="23.82230000", longitude="90.36540000")
+        with self.assertNumQueries(1):
+            results = DonorProfile.objects.discoverable_near(
+                latitude=23.7985,
+                longitude=90.3537,
+                radius_km=5,
+            )
+        self.assertEqual([p.pk for p in results], [d1.pk, d2.pk])
