@@ -57,7 +57,7 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 | **Phase 2** | Production-Like Local Infrastructure | `engineering/phase2-local-infrastructure` (pending commit/merge) | **IMPLEMENTED & TESTED** (config/static); runtime `up` **BLOCKED** (Docker daemon stopped) | Compose profiles (`infra`, `mail`), Gunicorn + Nginx reverse proxy, Mailpit dev-only SMTP, persistent Redis AOF volume, 8 GB RAM `mem_limit` budgets, and `docs/LOCAL_INFRASTRUCTURE.md`. |
 | **Phase 3** | Geographic Search & PostGIS Evaluation | `engineering/phase3-postgis` (pending commit/merge) | **IMPLEMENTED & TESTED** (indexed bounding-box + Haversine; PostGIS deferred) | Evaluated PostGIS vs. current stack; added partial composite coordinate index `donors_geo_coords_idx` (`0004`) and single-query verification. |
 | **Phase 4** | Background Task Reliability | `engineering/phase4-background-jobs` (pending commit/merge) | **IMPLEMENTED & TESTED** | Structured retry/timeout/failure logging without PII in `process_notification`, `expire_due_blood_requests_task` scheduled in `CELERY_BEAT_SCHEDULE`, and `tests/test_background_tasks.py`. |
-| **Phase 5** | Real-Time Communication Evaluation | — | **PLANNED** | Evaluate HTTP polling vs. Django Channels/WebSockets. |
+| **Phase 5** | Real-Time Communication Evaluation | `engineering/phase5-realtime` (pending commit/merge) | **REVIEWED (NOT IMPLEMENTED)** | Evaluated `static/js/connection_chat.js` (4s–12s backoff polling, `visibilitychange` pause, `client_message_id` idempotency); retained HTTP polling and deferred Django Channels/WebSockets. |
 | **Phase 6** | Monitoring, Logging, Backups & Recovery | — | **PLANNED** | Structured logging, backup/restore scripts & verification, and operational runbooks. |
 | **Phase 7** | Load Testing & Performance Engineering | — | **PLANNED** | Reproducible Locust/benchmark scenarios on local hardware. |
 | **Phase 8** | Production Readiness & Final Audit | — | **PLANNED** | End-to-end security/ops checklist, deployment guide, and final report. |
@@ -232,7 +232,22 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phases 5–8)
+### Phase 5 — Real-Time Communication Evaluation
+
+- **Branch:** `engineering/phase5-realtime`
+- **Parent Commit:** `a4c802adb02687aab422cccdd7d7cfffc0059170` (`deployment`)
+- **Status:** **REVIEWED (NOT IMPLEMENTED — HTTP POLLING RETAINED)**
+
+#### 5.15 Evaluation & Architectural Decision
+
+- **Inspected Implementation (`static/js/connection_chat.js`, `apps/connections/views.py`, `apps/api/resource_views.py`):**
+  - The existing chat client polls the messages endpoint every `4,000 ms` (`basePollIntervalMs = 4000`), backs off exponentially up to `12,000 ms` (`maxPollIntervalMs = 12000`) on consecutive errors, pauses polling on `visibilitychange` (hidden), `pagehide`, and `beforeunload`, and deduplicates sends via `client_message_id` idempotency.
+- **Decision:** **Do not introduce Django Channels / WebSockets** in this phase. For blood-donation coordination (1-to-1 accepted requester/donor messaging), 4-second incremental polling is sufficient, avoids adding `channels` / `channels-redis` / separate ASGI WebSocket worker memory overhead on the 8 GB RAM host, and preserves existing session/opaque-token auth and HTTP rate-limiting without duplicating authorization logic across WebSocket consumers.
+- **Revisit Trigger:** Only if Phase 7 load testing or production telemetry demonstrates unacceptable polling DB/HTTP overhead at scale.
+
+---
+
+### Phase Template (For Future Phases 6–8)
 
 When completing a future phase, append a new subsection following this structure:
 
