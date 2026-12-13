@@ -444,6 +444,15 @@ class DonorProfile(models.Model):
             models.Index(fields=["upazila", "blood_group", "availability_status"]),
             models.Index(fields=["city_corporation", "ward", "blood_group"]),
             models.Index(fields=["visibility_enabled", "profile_status"]),
+            models.Index(
+                fields=["donation_area_latitude", "donation_area_longitude"],
+                condition=Q(
+                    donation_area_latitude__isnull=False,
+                    donation_area_longitude__isnull=False,
+                    location_confirmed_at__isnull=False,
+                ),
+                name="donors_geo_coords_idx",
+            ),
         ]
         constraints = [
             models.CheckConstraint(

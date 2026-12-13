@@ -55,12 +55,12 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 |---|---|---|---|---|
 | **Phase 1** | Production Security & API Hardening | `hardening/phase1-api-security` (`9b08f124f629348883ae61162d47a0b0b25d346b`) -> merged into `deployment` (`2fd7181ab9cbb3133a517bd0b6c4c305c33913e8`) | **IMPLEMENTED, TESTED & MERGED** | Geographic API parity, trusted reverse-proxy IP extraction, connection IDOR `404` parity, blood-request API permissions/throttling, standardized `require_active_account()`. |
 | **Phase 2** | Production-Like Local Infrastructure | `engineering/phase2-local-infrastructure` (pending commit/merge) | **IMPLEMENTED & TESTED** (config/static); runtime `up` **BLOCKED** (Docker daemon stopped) | Compose profiles (`infra`, `mail`), Gunicorn + Nginx reverse proxy, Mailpit dev-only SMTP, persistent Redis AOF volume, 8 GB RAM `mem_limit` budgets, and `docs/LOCAL_INFRASTRUCTURE.md`. |
-| **Phase 3** | Celery, Redis & Notification Reliability Hardening | — | **PLANNED** | Task idempotency, retry/backoff policies, DLQ visibility, and queue isolation. |
-| **Phase 4** | Real-Time Chat & Delivery Reliability | — | **PLANNED** | Benchmark polling vs. WebSocket/SSE need; harden delivery receipts and unread counts. |
-| **Phase 5** | Observability, Structured Logging & Alerting | — | **PLANNED** | Structured logs, request correlation IDs, metrics export, and health diagnostics. |
-| **Phase 6** | Container & Deployment Hardening | — | **PLANNED** | Non-root containers, resource limits, production Gunicorn/proxy headers, and secret hygiene. |
-| **Phase 7** | Load Testing & Capacity Benchmarking | — | **PLANNED** | Reproducible k6/Locust benchmarks to establish evidence-backed latency and throughput baselines. |
-| **Phase 8** | Final Practicum Documentation & Defense Readiness | — | **PLANNED** | Consolidate architecture diagrams, benchmark evidence, security posture, and viva materials. |
+| **Phase 3** | Geographic Search & PostGIS Evaluation | `engineering/phase3-postgis` (pending commit/merge) | **IMPLEMENTED & TESTED** (indexed bounding-box + Haversine; PostGIS deferred) | Evaluated PostGIS vs. current stack; added partial composite coordinate index `donors_geo_coords_idx` (`0004`) and single-query verification. |
+| **Phase 4** | Background Task Reliability | — | **PLANNED** | Celery retry policies, idempotency, on-commit dispatch, and task failure visibility. |
+| **Phase 5** | Real-Time Communication Evaluation | — | **PLANNED** | Evaluate HTTP polling vs. Django Channels/WebSockets. |
+| **Phase 6** | Monitoring, Logging, Backups & Recovery | — | **PLANNED** | Structured logging, backup/restore scripts & verification, and operational runbooks. |
+| **Phase 7** | Load Testing & Performance Engineering | — | **PLANNED** | Reproducible Locust/benchmark scenarios on local hardware. |
+| **Phase 8** | Production Readiness & Final Audit | — | **PLANNED** | End-to-end security/ops checklist, deployment guide, and final report. |
 
 ---
 
@@ -170,7 +170,37 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phases 3–8)
+### Phase 3 — Geographic Search & PostGIS Evaluation
+
+- **Branch:** `engineering/phase3-postgis`
+- **Parent Commit:** `408b5ffcaa1041649f94849df70902fc3a41060c` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED** (PostGIS extension **NOT IMPLEMENTED / DEFERRED**; measured alternative implemented and verified)
+
+#### 5.8 PostGIS Evaluation & Architectural Decision
+
+- **Evaluation:** Switching `DonorProfile` to `django.contrib.gis.db.models.PointField` (`SRID 4326`, `GiST` index, `ST_DWithin` / `ST_Distance`) requires `GDAL`/`GEOS` native libraries in the Python runtime (missing on Windows `.venv` and absent from `Dockerfile`), `SpatiaLite` for the SQLite `:memory:` test suite (`config/settings/test.py`), and `postgis/postgis` images rather than `postgres:17.11-alpine`. For a single-country (Bangladesh) donor dataset with 5–50 km radius searches, adding ~300+ MB of native GIS dependencies and breaking SQLite unit-test portability is not justified.
+- **Measured Alternative Implemented:** Kept standard `DecimalField` coordinates + SQL bounding-box pre-filtering + Python Haversine distance sorting, and added a **partial composite B-tree index** (`donors_geo_coords_idx`) on `(donation_area_latitude, donation_area_longitude)` scoped to rows where both coordinates and `location_confirmed_at` are non-null (`apps/donors/models.py`, migration `0004_donorprofile_donors_geo_coords_idx.py`).
+- **Rollback Strategy:** Reversible via `python manage.py migrate donors 0003` (drops only the index without touching donor coordinate data).
+
+#### 5.9 Files Modified in Phase 3
+
+- `apps/donors/models.py`
+- `apps/donors/migrations/0004_donorprofile_donors_geo_coords_idx.py`
+- `tests/test_donor_search.py`
+
+#### 5.10 Observed Verification Results (Phase 3)
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **Geo & API Tests** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest tests/test_donor_search.py tests/test_api_resources.py -q` | `40 passed, 37 warnings, 8 subtests passed in 14.47s` (including `assertNumQueries(1)` for `discoverable_near()`) | `0` |
+| **Django / Migration / Bandit / pip / diff** | `check`, `makemigrations --check --dry-run`, `bandit -r apps config -q`, `pip check`, `git diff --check` | All clean / `No changes detected` | `0` |
+
+#### 5.11 Known Limitations (Phase 3)
+- `discoverable_near()` still evaluates exact Haversine distance and sorts in Python over the SQL bounding-box candidate set, returning a Python `list` rather than a lazy database `QuerySet`. Revisit PostGIS if nationwide donor counts grow large enough that bounding-box candidate sets exceed acceptable memory/latency bounds in Phase 7 benchmarks.
+
+---
+
+### Phase Template (For Future Phases 4–8)
 
 When completing a future phase, append a new subsection following this structure:
 
