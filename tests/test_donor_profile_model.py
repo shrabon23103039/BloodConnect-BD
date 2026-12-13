@@ -161,5 +161,6 @@ class DonorProfileModelTests(TestCase):
                 ("upazila", "blood_group", "availability_status"),
                 ("city_corporation", "ward", "blood_group"),
                 ("visibility_enabled", "profile_status"),
+                ("donation_area_latitude", "donation_area_longitude"),
             },
         )

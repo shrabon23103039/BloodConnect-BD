@@ -60,7 +60,7 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 | **Phase 5** | Real-Time Communication Evaluation | `engineering/phase5-realtime` (pending commit/merge) | **REVIEWED (NOT IMPLEMENTED)** | Evaluated `static/js/connection_chat.js` (4s–12s backoff polling, `visibilitychange` pause, `client_message_id` idempotency); retained HTTP polling and deferred Django Channels/WebSockets. |
 | **Phase 6** | Monitoring, Logging, Backups & Recovery | `engineering/phase6-observability` (pending commit/merge) | **IMPLEMENTED & TESTED** (scripts/tests); live restore **BLOCKED** (Docker daemon stopped) | Structured JSON task events (`notification_retry`, `notification_failed`, `blood_requests_expired`), backup/retention & isolated restore-verification scripts, and `docs/OPERATIONAL_RUNBOOK.md`. |
 | **Phase 7** | Load Testing & Performance Engineering | `engineering/phase7-load-testing` (pending commit/merge) | **IMPLEMENTED & TESTED** (in-process baseline); live Locust **BLOCKED** (Docker daemon stopped) | Added `infra/loadtest/locustfile.py`, `scripts/run_local_benchmark.py`, `tests/test_loadtest_config.py`, and measured in-process baseline in `docs/LOAD_TESTING.md`. |
-| **Phase 8** | Production Readiness & Final Audit | — | **PLANNED** | End-to-end security/ops checklist, deployment guide, and final report. |
+| **Phase 8** | Production Readiness & Final Audit | `engineering/phase8-production-readiness` (pending commit/merge) | **IMPLEMENTED & TESTED** | Fixed Phase 3 index test expectation in `tests/test_donor_profile_model.py`, produced `docs/PRODUCTION_READINESS_REPORT.md`, and ran full test & security verification. |
 
 ---
 
@@ -308,7 +308,28 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phase 8)
+### Phase 8 — Production Readiness & Final Audit
+
+- **Branch:** `engineering/phase8-production-readiness`
+- **Parent Commit:** `442095cf253f7c69e2e86e571ccb79a18daa3489` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED** (local verification complete; external provider integrations and live Docker runtime checks documented as **NOT CONFIGURED** / **BLOCKED**)
+
+#### 5.21 Implemented Changes
+
+1. **Test Alignment (`tests/test_donor_profile_model.py`)**
+   - Updated `DonorProfileModelTests.test_schema_indexes_match_donor_search_paths` to include the Phase 3 `("donation_area_latitude", "donation_area_longitude")` partial index.
+
+2. **Production Readiness Report (`docs/PRODUCTION_READINESS_REPORT.md`)**
+   - Consolidated readiness checklist, environment variables, security/privacy posture, rollback/recovery procedures, and explicit **NOT CONFIGURED** / **BLOCKED** boundaries.
+
+#### 5.22 Observed Verification Results (Phase 8 / Final)
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **Full Test Suite** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest -q` | `421 passed, 1 skipped, 184 warnings, 51 subtests passed in 211.40s (0:03:31)` | `0` |
+| **Django System Check** | `.venv\Scripts\python.exe manage.py check --settings=config.settings.test` | `System check identified no issues (0 silenced).` | `0` |
+| **Migration Consistency** | `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test` | `No changes detected` | `0` |
+| **Bandit / pip / diff** | `bandit -r apps config -q`; `pip check`; `git diff --check` | Clean / No issues | `0` |
 
 When completing a future phase, append a new subsection following this structure:
 
