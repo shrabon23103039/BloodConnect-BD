@@ -91,6 +91,7 @@ def process_notification(self, notification_id):
             logger.error(
                 "Notification delivery failed permanently after max retries.",
                 extra={
+                    "event": "notification_failed",
                     "notification_id": str(notification_id),
                     "channel": delivery["channel"],
                     "error_type": type(error).__name__,
@@ -101,6 +102,7 @@ def process_notification(self, notification_id):
         logger.warning(
             "Notification delivery transient failure; scheduling retry.",
             extra={
+                "event": "notification_retry",
                 "notification_id": str(notification_id),
                 "channel": delivery["channel"],
                 "retry": self.request.retries + 1,
@@ -114,6 +116,7 @@ def process_notification(self, notification_id):
             logger.error(
                 "Notification delivery timed out after max retries.",
                 extra={
+                    "event": "notification_failed",
                     "notification_id": str(notification_id),
                     "channel": delivery["channel"],
                     "error_type": type(error).__name__,
@@ -124,10 +127,12 @@ def process_notification(self, notification_id):
         logger.warning(
             "Notification delivery soft time limit exceeded; scheduling retry.",
             extra={
+                "event": "notification_retry",
                 "notification_id": str(notification_id),
                 "channel": delivery["channel"],
                 "retry": self.request.retries + 1,
                 "max_retries": self.max_retries,
+                "error_type": type(error).__name__,
             },
         )
         raise self.retry(exc=error, countdown=min(5 * (2**self.request.retries), 60))
@@ -135,6 +140,7 @@ def process_notification(self, notification_id):
         logger.error(
             "Notification delivery failed permanently.",
             extra={
+                "event": "notification_failed",
                 "notification_id": str(notification_id),
                 "channel": delivery["channel"],
                 "error_type": type(error).__name__,
