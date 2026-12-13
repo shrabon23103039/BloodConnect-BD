@@ -53,8 +53,8 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 
 | Phase | Title | Branch / Commit | Status | Summary |
 |---|---|---|---|---|
-| **Phase 1** | Production Security & API Hardening | `hardening/phase1-api-security` (uncommitted on parent `85042b78e5ddfd1e69546a9fe7138dbc57996abe`) | **IMPLEMENTED & TESTED** (pending commit) | Geographic API parity, trusted reverse-proxy IP extraction, connection IDOR `404` parity, blood-request API permissions/throttling, standardized `require_active_account()`. |
-| **Phase 2** | Database Performance, Indexing & Connection Pooling | — | **PLANNED** | Query profiling, index audit, N+1 elimination, and pooling configuration. |
+| **Phase 1** | Production Security & API Hardening | `hardening/phase1-api-security` (`9b08f124f629348883ae61162d47a0b0b25d346b`) -> merged into `deployment` (`2fd7181ab9cbb3133a517bd0b6c4c305c33913e8`) | **IMPLEMENTED, TESTED & MERGED** | Geographic API parity, trusted reverse-proxy IP extraction, connection IDOR `404` parity, blood-request API permissions/throttling, standardized `require_active_account()`. |
+| **Phase 2** | Production-Like Local Infrastructure | `engineering/phase2-local-infrastructure` (pending commit/merge) | **IMPLEMENTED & TESTED** (config/static); runtime `up` **BLOCKED** (Docker daemon stopped) | Compose profiles (`infra`, `mail`), Gunicorn + Nginx reverse proxy, Mailpit dev-only SMTP, persistent Redis AOF volume, 8 GB RAM `mem_limit` budgets, and `docs/LOCAL_INFRASTRUCTURE.md`. |
 | **Phase 3** | Celery, Redis & Notification Reliability Hardening | — | **PLANNED** | Task idempotency, retry/backoff policies, DLQ visibility, and queue isolation. |
 | **Phase 4** | Real-Time Chat & Delivery Reliability | — | **PLANNED** | Benchmark polling vs. WebSocket/SSE need; harden delivery receipts and unread counts. |
 | **Phase 5** | Observability, Structured Logging & Alerting | — | **PLANNED** | Structured logs, request correlation IDs, metrics export, and health diagnostics. |
@@ -68,9 +68,10 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 
 ### Phase 1 — Production Security & API Hardening
 
-- **Branch:** `hardening/phase1-api-security`
-- **Parent Commit:** `85042b78e5ddfd1e69546a9fe7138dbc57996abe` (`deployment`)
-- **Status:** **IMPLEMENTED & TESTED** (changes currently in working tree, awaiting commit/review; deployment proxy configuration remains **PLANNED**)
+- **Branch:** `hardening/phase1-api-security` -> merged into `deployment`
+- **Implementation Commit:** `9b08f124f629348883ae61162d47a0b0b25d346b`
+- **Integration Merge Commit:** `2fd7181ab9cbb3133a517bd0b6c4c305c33913e8` (parent baseline `85042b78e5ddfd1e69546a9fe7138dbc57996abe`)
+- **Status:** **IMPLEMENTED, TESTED & MERGED** (deployment proxy configuration remains **PLANNED**)
 
 #### 5.1 Implemented Changes
 
@@ -131,7 +132,45 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phases 2–8)
+### Phase 2 — Production-Like Local Infrastructure
+
+- **Branch:** `engineering/phase2-local-infrastructure`
+- **Parent Commit:** `2fd7181ab9cbb3133a517bd0b6c4c305c33913e8` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED** (Compose schema, Nginx config, and quality gates verified; live container startup **BLOCKED** because Docker Desktop daemon is not running on the host)
+
+#### 5.5 Implemented Changes
+
+1. **Docker Compose Profiles & 8 GB RAM Resource Limits (`compose.yaml`)**
+   - Preserved the default core profile (`db`, `redis`, `web`, `worker`, `beat`) with `mem_limit` totaling `1,920 MB` (`db: 512m`, `redis: 256m`, `web: 512m`, `worker: 384m`, `beat: 256m`).
+   - Added persistent `redis_data` volume with `--appendonly yes` for Redis durability.
+   - Added `infra` profile (`web-gunicorn` `512m` + `nginx` `128m`) running Gunicorn (`2` workers, `2` threads, `60s` timeout, `DJANGO_DEBUG=false`, `TRUSTED_PROXY_IPS` set for Docker bridge subnets) behind Nginx on `127.0.0.1:8080`.
+   - Added development-only `mail` profile (`mailpit` `128m`) on `127.0.0.1:8025` / `1025`.
+   - Decoupled `worker` and `beat` dependencies from `web` to `db` and `redis` healthy states so Celery runs cleanly under both default and `infra` profiles.
+
+2. **Nginx Reverse Proxy Configuration (`infra/nginx/default.conf`)**
+   - Configured upstream `web-gunicorn:8000` with `keepalive 16`, `client_max_body_size 10m`, `server_tokens off`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, forwarded headers (`X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`), and quiet healthcheck proxying (`/health/live/`, `/health/ready/`).
+
+3. **Documentation & Automated Config Tests (`docs/LOCAL_INFRASTRUCTURE.md`, `tests/test_infrastructure_config.py`)**
+   - Added `docs/LOCAL_INFRASTRUCTURE.md` covering profiles, memory budget, Mailpit dev setup, safe shutdown (`down` without `-v`), and troubleshooting.
+   - Added `tests/test_infrastructure_config.py` verifying Compose profiles, memory limits, persistent volumes, healthchecks, and Nginx directives.
+
+#### 5.6 Observed Verification Results (Phase 2)
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **Compose Default Config** | `docker compose config --quiet` | Valid | `0` |
+| **Compose All Profiles Config** | `docker compose --profile infra --profile mail config --quiet` | Valid | `0` |
+| **Infrastructure Config Tests** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest tests/test_infrastructure_config.py -q` | `2 passed in 0.06s` | `0` |
+| **Django System Check** | `.venv\Scripts\python.exe manage.py check --settings=config.settings.test` | `System check identified no issues (0 silenced).` | `0` |
+| **Migration Check** | `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test` | `No changes detected` | `0` |
+| **Bandit / pip / git diff** | `bandit -r apps config -q`; `pip check`; `git diff --check` | Clean / No issues | `0` |
+
+#### 5.7 Known Limitations (Phase 2)
+- Live `docker compose --profile infra up -d --build` runtime verification was not executed because Docker Desktop (`//./pipe/dockerDesktopLinuxEngine`) was not running during execution.
+
+---
+
+### Phase Template (For Future Phases 3–8)
 
 When completing a future phase, append a new subsection following this structure:
 
