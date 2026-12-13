@@ -107,8 +107,8 @@ class ConversationMessageReadSerializer(serializers.ModelSerializer):
 
 
 class DonorSearchSerializer(serializers.ModelSerializer):
-    division = serializers.CharField(source="division.name_en", read_only=True)
-    district = serializers.CharField(source="district.name_en", read_only=True)
+    division = serializers.CharField(source="division.name_en", read_only=True, allow_null=True, default=None)
+    district = serializers.CharField(source="district.name_en", read_only=True, allow_null=True, default=None)
     upazila = serializers.CharField(source="upazila.name_en", read_only=True, allow_null=True)
     union = serializers.CharField(source="union.name_en", read_only=True, allow_null=True)
     city_corporation = serializers.CharField(source="city_corporation.name_en", read_only=True, allow_null=True)

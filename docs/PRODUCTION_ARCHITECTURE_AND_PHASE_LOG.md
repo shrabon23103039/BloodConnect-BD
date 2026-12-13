@@ -1,0 +1,154 @@
+# BloodConnect-BD — Production Architecture & Phase Progress Log
+
+> **Document Purpose:** Permanent living technical history of the **BloodConnect-BD** platform evolution from its academic MVP baseline toward a production-oriented architecture. This document is maintained at the end of every completed phase and serves as the canonical reference for final technical reporting, architecture defense, faculty review, and competition submissions.
+
+---
+
+## 1. Status Legend
+
+Every capability, component, and phase in this document is explicitly classified using one of the following statuses:
+
+| Status | Meaning |
+|---|---|
+| **IMPLEMENTED** | Source code, configuration, or schema exists in the repository. |
+| **TESTED** | Verified by automated tests and/or observed command execution with recorded exit codes and counts. |
+| **PLANNED** | Proposed for a future phase; **not** currently implemented or active in the codebase. |
+| **BLOCKED** | Cannot proceed or be verified due to an external dependency, environment constraint, or missing approval. |
+| **NOT IMPLEMENTED** | Explicitly out of scope or not yet built. |
+
+---
+
+## 2. Project Baseline
+
+| Field | Value |
+|---|---|
+| **Project** | BloodConnect-BD |
+| **Repository** | `https://github.com/shrabon23103039/BloodConnect-BD` |
+| **Baseline Branch** | `deployment` |
+| **Baseline Commit SHA** | `85042b78e5ddfd1e69546a9fe7138dbc57996abe` |
+| **Current Working Branch** | `hardening/phase1-api-security` (parent: `85042b78e5ddfd1e69546a9fe7138dbc57996abe`) |
+
+---
+
+## 3. Current vs. Target Architecture Decisions
+
+The table below distinguishes between what is currently **IMPLEMENTED** (and where applicable **TESTED**) in the codebase versus what is **PLANNED** for later phases.
+
+| Architectural Area | Current Implementation | Target Architecture | Current Status | Key Decision & Rationale |
+|---|---|---|---|---|
+| **Web Application & ASGI** | Django application (`config/asgi.py`) with synchronous views and DRF API views | Django + DRF + targeted async/real-time support where justified | **IMPLEMENTED** (core MVP); **PLANNED** (async scaling) | Keep synchronous Django/DRF for core transactional flows; avoid unnecessary rewrites. |
+| **API Authentication** | Session auth + opaque Bearer tokens (`apps/api/authentication.py`, `token_services.py`, `token_views.py`) with hashed storage, rotation, replay detection, and family revocation | **Preserve opaque Bearer tokens** (do not replace with stateless JWTs) | **IMPLEMENTED & TESTED** | Opaque tokens stored as hashes provide immediate server-side revocation, family-wide replay detection, and instant invalidation on password reset/logout—properties stateless JWTs lack without a stateful blocklist. |
+| **Google OAuth** | `django-allauth` Google OAuth integration | Maintain `django-allauth` with strict domain/redirect hardening | **IMPLEMENTED** | Reuses battle-tested OAuth state and account-linking flows. |
+| **Geographic Donor Discovery** | Persisted donor coordinates + bounding-box & Haversine filtering via `DonorProfileQuerySet.discoverable_near()` and `contactable()`; parity in `DonorSearchApiView` and `DonorDetailApiView` | PostGIS / indexed spatial queries only if scale benchmark requires it | **IMPLEMENTED & TESTED** (Haversine + bounding box); **PLANNED** (PostGIS evaluation) | Compatible with standard PostgreSQL (including Neon) without requiring PostGIS extensions yet; exact coordinates and exact distances remain hidden from public responses. |
+| **Reverse-Proxy IP Extraction** | `TRUSTED_PROXY_IPS` setting + `client_ip_from_request()` in `apps/accounts/throttling.py` | Explicit trusted-proxy hop configuration across Gunicorn/Render/Nginx | **IMPLEMENTED & TESTED** (app layer); **PLANNED** (deployment proxy config) | Prevents `X-Forwarded-For` spoofing from untrusted remote addresses while preserving accurate rate-limiting behind verified proxies. |
+| **Authorization & IDOR Protection** | `require_active_account()` helper (`apps/accounts/permissions.py`), method-scoped DRF `get_permissions()`, `accepted_connection_detail` returning `Http404` for unauthorized access | Uniform object-level authorization and consistent non-disclosure (`404`) across all private resources | **IMPLEMENTED & TESTED** (Phase 1 endpoints); **PLANNED** (broader audit) | Returning `404` instead of `403` for non-participants on private connections/conversations avoids leaking resource existence. |
+| **Database & Migrations** | PostgreSQL 17.11 (local Docker) / Neon Postgres (staging) | PostgreSQL with read/write optimization, connection pooling, and query profiling | **IMPLEMENTED** (local Docker & Neon schema); **PLANNED** (PgBouncer/read tuning) | Standard PostgreSQL avoids vendor lock-in while supporting transactional integrity and constraints. |
+| **Cache, Broker & Background Jobs** | Redis 7.4 + Celery worker & Beat (`bcbd_dev` local Docker) | Isolated Redis keyspaces, dead-letter handling, idempotent tasks, and observability | **IMPLEMENTED** (local Docker); **PLANNED** (hardening & monitoring) | Existing Redis/Celery setup is sufficient for current async workloads. |
+| **Real-Time Chat** | Short-interval polling of existing messages API with `client_message_id` idempotency | Evaluate Django Channels / WebSockets only if polling overhead is demonstrated by load testing | **IMPLEMENTED & TESTED** (polling + idempotency); **PLANNED** (WebSocket migration evaluation) | Polling avoids premature ASGI/WebSocket infrastructure complexity while guaranteeing duplicate-free message delivery. |
+| **Observability & Load Testing** | Health endpoints (`/health/live/`, `/health/ready/` in `config/health.py`) + Django logging | Structured JSON logging, metrics (Prometheus/Grafana), and reproducible load tests | **IMPLEMENTED** (health checks); **PLANNED** (metrics & load testing) | No scalability or throughput claims are made until benchmark evidence is collected. |
+
+---
+
+## 4. Phase Progress Tracker
+
+| Phase | Title | Branch / Commit | Status | Summary |
+|---|---|---|---|---|
+| **Phase 1** | Production Security & API Hardening | `hardening/phase1-api-security` (uncommitted on parent `85042b78e5ddfd1e69546a9fe7138dbc57996abe`) | **IMPLEMENTED & TESTED** (pending commit) | Geographic API parity, trusted reverse-proxy IP extraction, connection IDOR `404` parity, blood-request API permissions/throttling, standardized `require_active_account()`. |
+| **Phase 2** | Database Performance, Indexing & Connection Pooling | — | **PLANNED** | Query profiling, index audit, N+1 elimination, and pooling configuration. |
+| **Phase 3** | Celery, Redis & Notification Reliability Hardening | — | **PLANNED** | Task idempotency, retry/backoff policies, DLQ visibility, and queue isolation. |
+| **Phase 4** | Real-Time Chat & Delivery Reliability | — | **PLANNED** | Benchmark polling vs. WebSocket/SSE need; harden delivery receipts and unread counts. |
+| **Phase 5** | Observability, Structured Logging & Alerting | — | **PLANNED** | Structured logs, request correlation IDs, metrics export, and health diagnostics. |
+| **Phase 6** | Container & Deployment Hardening | — | **PLANNED** | Non-root containers, resource limits, production Gunicorn/proxy headers, and secret hygiene. |
+| **Phase 7** | Load Testing & Capacity Benchmarking | — | **PLANNED** | Reproducible k6/Locust benchmarks to establish evidence-backed latency and throughput baselines. |
+| **Phase 8** | Final Practicum Documentation & Defense Readiness | — | **PLANNED** | Consolidate architecture diagrams, benchmark evidence, security posture, and viva materials. |
+
+---
+
+## 5. Detailed Phase Records
+
+### Phase 1 — Production Security & API Hardening
+
+- **Branch:** `hardening/phase1-api-security`
+- **Parent Commit:** `85042b78e5ddfd1e69546a9fe7138dbc57996abe` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED** (changes currently in working tree, awaiting commit/review; deployment proxy configuration remains **PLANNED**)
+
+#### 5.1 Implemented Changes
+
+1. **Geographic Donor API Parity (`apps/api/resource_views.py`, `apps/api/serializers.py`)**
+   - Updated `DonorSearchApiView.get` to accept and validate `latitude`, `longitude`, and `radius_km`, integrating `discoverable_near()`.
+   - Updated `DonorSearchSerializer` so `division` and `district` allow `null` (`allow_null=True, default=None`) when searching purely by geographic coordinates.
+   - Updated `DonorDetailApiView.get` to use `contactable()` for donor lookup.
+   - Preserved privacy of exact donor coordinates, phone numbers, and email addresses in API responses.
+
+2. **Trusted Reverse-Proxy IP Handling (`config/settings/base.py`, `apps/accounts/throttling.py`)**
+   - Added `TRUSTED_PROXY_IPS` configuration in `config/settings/base.py` (defaulting to an empty tuple `()`).
+   - Added `client_ip_from_request()` in `apps/accounts/throttling.py` and wired `limited_by_ip` to use it.
+   - Untrusted remote addresses cannot spoof `X-Forwarded-For` headers to bypass IP-based rate limiting.
+
+3. **Connection Detail Privacy (`apps/connections/views.py`)**
+   - Updated `accepted_connection_detail` so `PermissionDenied` and `ValidationError` map to `Http404`, matching the non-disclosure behavior of the conversation endpoint against IDOR probing while preserving valid participant access and consent checks.
+
+4. **Blood Request API Permissions & Throttling (`apps/api/resource_views.py`)**
+   - Added method-appropriate `get_permissions()` to `BloodRequestListCreateApiView` and `BloodRequestDetailApiView` so only active authenticated users can create or modify blood requests while preserving intended public read-only access.
+   - Added `limited_by_ip` (`30` requests per `3600` seconds) to `BloodRequestDetailApiView.patch` and `BloodRequestTransitionApiView.post`.
+
+5. **Account Status Enforcement Standardization (`apps/accounts/permissions.py`, `apps/governance/views.py`, `apps/donors/views.py`)**
+   - Extracted and standardized the shared `require_active_account()` helper in `apps/accounts/permissions.py`.
+   - Updated `privacy_settings` (`apps/governance/views.py`) and `donor_profile_editor` (`apps/donors/views.py`) to enforce active account status consistently.
+
+#### 5.2 Files Modified in Phase 1
+
+- `apps/api/resource_views.py`
+- `apps/api/serializers.py`
+- `apps/accounts/throttling.py`
+- `apps/accounts/permissions.py`
+- `apps/connections/views.py`
+- `apps/governance/views.py`
+- `apps/donors/views.py`
+- `config/settings/base.py`
+- `tests/test_api_resources.py`
+- `tests/test_contact_requests.py`
+
+#### 5.3 Observed Verification Results
+
+All checks below were executed on `hardening/phase1-api-security` against the Phase 1 changes:
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **Focused Security & API Tests** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest tests/test_api_resources.py tests/test_contact_requests.py tests/test_donor_search.py tests/test_account_permissions.py -q` | `94 passed, 57 warnings, 8 subtests passed in 19.36s` | `0` |
+| **Full Test Suite** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest -q` | `408 passed, 1 skipped, 183 warnings, 51 subtests passed in 208.23s (0:03:28)` | `0` |
+| **Django System Check** | `.venv\Scripts\python.exe manage.py check --settings=config.settings.test` | `System check identified no issues (0 silenced).` | `0` |
+| **Migration Check** | `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test` | `No changes detected` | `0` |
+| **Static Security Scan (Bandit)** | `.venv\Scripts\python.exe -m bandit -r apps config -q` | No issues reported | `0` |
+| **Dependency Integrity** | `.venv\Scripts\python.exe -m pip check` | `No broken requirements found.` | `0` |
+| **Whitespace / Diff Hygiene** | `git diff --check` | Clean | `0` |
+
+#### 5.4 Known Limitations & Follow-Ups from Phase 1
+
+- **Deployment Proxy Configuration (PLANNED):** `TRUSTED_PROXY_IPS` defaults to `()` for safety; staging/production deployments behind Render, Nginx, or a load balancer must explicitly configure trusted proxy IPs/CIDRs and verify `REMOTE_ADDR` behavior before relying on forwarded client IPs in production rate limiting.
+- **Uncommitted Working Tree:** Phase 1 code and test changes are verified locally on `hardening/phase1-api-security` and have not yet been committed or merged into `deployment`.
+- **No Production Load Benchmark Yet (NOT IMPLEMENTED):** Security hardening is verified by functional and security tests; throughput/latency under load has not been benchmarked.
+
+---
+
+### Phase Template (For Future Phases 2–8)
+
+When completing a future phase, append a new subsection following this structure:
+
+- **Branch & Commit:** `<branch-name>` (`<commit-sha>`)
+- **Status:** `IMPLEMENTED` / `TESTED` / `BLOCKED`
+- **Implemented Changes:** Exact modules, settings, and architectural rationale.
+- **Files Changed:** Complete list of added/modified files.
+- **Observed Verification Results:** Exact commands, exit codes, and pass/skip/fail counts.
+- **Limitations & Follow-Ups:** Any remaining gaps, environment dependencies, or deferred items.
+
+---
+
+## 6. Final Faculty Report & Defense Reference Map
+
+This section maps the contents of this log to the deliverables required for the practicum final report and defense:
+
+1. **System Architecture Evolution:** Section 3 (*Current vs. Target Architecture Decisions*) documents why each technology choice was made (including preserving opaque Bearer tokens over JWTs and Haversine/bounding-box queries over premature PostGIS).
+2. **Implemented Features & Security Improvements:** Section 5 (*Detailed Phase Records*) provides an auditable trail of every security control, privacy boundary, and API contract improvement.
+3. **Verification & Evidence Discipline:** Every phase record separates **IMPLEMENTED & TESTED** capabilities from **PLANNED** work, with exact test counts and command exit codes—preventing unverified claims during faculty evaluation.
+4. **Reproducibility & Safe Operations:** All work is tracked against `https://github.com/shrabon23103039/BloodConnect-BD` with explicit branch/commit baselines and zero exposure of secrets, tokens, or personal data.

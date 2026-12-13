@@ -3,6 +3,7 @@
 from functools import wraps
 import hmac
 from hashlib import sha256
+import ipaddress
 import logging
 
 from django.conf import settings
@@ -33,6 +34,45 @@ def _increment_counter(backend, cache_key: str, window_seconds: int) -> int:
     except ValueError:
         backend.add(cache_key, 1, timeout=window_seconds)
         return 1
+
+
+def _ip_in_trusted_proxies(address: str, trusted_proxies) -> bool:
+    try:
+        ip_obj = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    for entry in trusted_proxies:
+        try:
+            if ip_obj in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def client_ip_from_request(request) -> str:
+    """Return client IP, honoring X-Forwarded-For only when REMOTE_ADDR is a trusted proxy."""
+    remote_address = (request.META.get("REMOTE_ADDR") or "").strip()
+    if not remote_address:
+        return "unknown"
+
+    trusted_proxies = getattr(settings, "TRUSTED_PROXY_IPS", ())
+    if not trusted_proxies or not _ip_in_trusted_proxies(remote_address, trusted_proxies):
+        return remote_address
+
+    forwarded_for = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
+    if not forwarded_for:
+        return remote_address
+
+    hops = [hop.strip() for hop in forwarded_for.split(",") if hop.strip()]
+    for hop in reversed(hops):
+        try:
+            ipaddress.ip_address(hop)
+        except ValueError:
+            return remote_address
+        if not _ip_in_trusted_proxies(hop, trusted_proxies):
+            return hop
+    return remote_address
 
 
 def limited_by_ip(
@@ -67,7 +107,7 @@ def limited_by_ip(
                 )
                 if settings.DEBUG and scope in development_overrides:
                     effective_limit, effective_window = development_overrides[scope]
-                remote_address = request.META.get("REMOTE_ADDR", "unknown")
+                remote_address = client_ip_from_request(request)
                 digest = hmac.new(
                     settings.SECRET_KEY.encode("utf-8"),
                     remote_address.encode("utf-8"),

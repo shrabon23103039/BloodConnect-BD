@@ -12,6 +12,11 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 DEBUG = False
 ALLOWED_HOSTS: list[str] = []
+TRUSTED_PROXY_IPS: tuple[str, ...] = tuple(
+    item.strip()
+    for item in os.environ.get("TRUSTED_PROXY_IPS", "").split(",")
+    if item.strip()
+)
 ALLOW_MOCK_VERIFICATION = False
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_PROVIDER = os.environ.get("EMAIL_PROVIDER", "").strip().lower()

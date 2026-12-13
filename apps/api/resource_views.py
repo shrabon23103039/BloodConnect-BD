@@ -11,11 +11,11 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.exceptions import NotAuthenticated, NotFound, PermissionDenied, ValidationError
 from rest_framework.pagination import PageNumberPagination
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import SAFE_METHODS, AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import AccountRole, has_role
+from apps.accounts.permissions import AccountRole, IsActiveAccount, has_role
 from apps.accounts.throttling import limited_by_ip
 from apps.api.serializers import (
     BloodRequestOwnerReadSerializer,
@@ -91,23 +91,32 @@ class DonorSearchApiView(APIView):
         form = DonorSearchForm(request.query_params or None)
         if form.is_bound and not form.is_valid():
             raise ValidationError(form.errors)
-        profiles = DonorProfile.objects.discoverable().filter(
+        base_qs = DonorProfile.objects.filter(
             availability_status=AvailabilityStatus.AVAILABLE
         )
-        if form.is_bound:
-            for field in (
-                "blood_group", "division", "district", "upazila", "union",
-                "city_corporation", "city_zone", "ward",
-            ):
-                value = form.cleaned_data.get(field)
-                if value:
-                    profiles = profiles.filter(**{field: value})
-        profiles = profiles.select_related(
-            "division", "district", "upazila", "union",
+        filters = form.cleaned_data if form.is_bound else {}
+        for field in (
+            "blood_group", "division", "district", "upazila", "union",
             "city_corporation", "city_zone", "ward",
-        ).order_by(
-            "district__name_en", "public_alias", "id"
-        )
+        ):
+            value = filters.get(field)
+            if value:
+                base_qs = base_qs.filter(**{field: value})
+        if filters.get("latitude") is not None:
+            profiles = base_qs.discoverable_near(
+                latitude=filters["latitude"],
+                longitude=filters["longitude"],
+                radius_km=filters["radius_km"],
+            )
+        else:
+            profiles = (
+                base_qs.discoverable()
+                .select_related(
+                    "division", "district", "upazila", "union",
+                    "city_corporation", "city_zone", "ward",
+                )
+                .order_by("district__name_en", "public_alias", "id")
+            )
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(profiles, request, view=self)
         return paginator.get_paginated_response(DonorSearchSerializer(page, many=True).data)
@@ -119,7 +128,7 @@ class DonorDetailApiView(APIView):
     @extend_schema(operation_id="donor_search_detail", responses=DonorSearchSerializer)
     def get(self, request, donor_id):
         profile = get_object_or_404(
-            DonorProfile.objects.discoverable().select_related(
+            DonorProfile.objects.contactable().select_related(
                 "division", "district", "upazila", "union",
                 "city_corporation", "city_zone", "ward",
             ),
@@ -130,7 +139,10 @@ class DonorDetailApiView(APIView):
 
 
 class BloodRequestListCreateApiView(APIView):
-    permission_classes = [AllowAny]
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [AllowAny()]
+        return [IsAuthenticated(), IsActiveAccount()]
 
     @extend_schema(operation_id="blood_request_list", responses=PaginatedBloodRequestSerializer)
     def get(self, request):
@@ -177,7 +189,10 @@ class BloodRequestListCreateApiView(APIView):
 
 
 class BloodRequestDetailApiView(APIView):
-    permission_classes = [AllowAny]
+    def get_permissions(self):
+        if self.request.method in SAFE_METHODS:
+            return [AllowAny()]
+        return [IsAuthenticated(), IsActiveAccount()]
 
     @extend_schema(operation_id="blood_request_detail", responses=BloodRequestOwnerReadSerializer)
     def get(self, request, request_id):
@@ -204,6 +219,12 @@ class BloodRequestDetailApiView(APIView):
             return Response(BloodRequestOwnerReadSerializer(blood_request).data)
         return Response(BloodRequestReadSerializer(blood_request).data)
 
+    @limited_by_ip(
+        scope="api-blood-request-update",
+        limit=30,
+        window_seconds=3600,
+        api_response=True,
+    )
     @extend_schema(
         operation_id="blood_request_update",
         request=BloodRequestWriteSerializer,
@@ -227,9 +248,15 @@ class BloodRequestDetailApiView(APIView):
 
 
 class BloodRequestTransitionApiView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsActiveAccount]
     transitions = {"cancel": BloodRequestStatus.CANCELLED, "close": BloodRequestStatus.FULFILLED}
 
+    @limited_by_ip(
+        scope="api-blood-request-transition",
+        limit=30,
+        window_seconds=3600,
+        api_response=True,
+    )
     @extend_schema(operation_id="blood_request_transition", request=None, responses=BloodRequestReadSerializer)
     def post(self, request, request_id, action):
         _require_active(request.user)
