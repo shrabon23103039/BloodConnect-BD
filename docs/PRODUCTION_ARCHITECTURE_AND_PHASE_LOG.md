@@ -59,7 +59,7 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 | **Phase 4** | Background Task Reliability | `engineering/phase4-background-jobs` (pending commit/merge) | **IMPLEMENTED & TESTED** | Structured retry/timeout/failure logging without PII in `process_notification`, `expire_due_blood_requests_task` scheduled in `CELERY_BEAT_SCHEDULE`, and `tests/test_background_tasks.py`. |
 | **Phase 5** | Real-Time Communication Evaluation | `engineering/phase5-realtime` (pending commit/merge) | **REVIEWED (NOT IMPLEMENTED)** | Evaluated `static/js/connection_chat.js` (4s–12s backoff polling, `visibilitychange` pause, `client_message_id` idempotency); retained HTTP polling and deferred Django Channels/WebSockets. |
 | **Phase 6** | Monitoring, Logging, Backups & Recovery | `engineering/phase6-observability` (pending commit/merge) | **IMPLEMENTED & TESTED** (scripts/tests); live restore **BLOCKED** (Docker daemon stopped) | Structured JSON task events (`notification_retry`, `notification_failed`, `blood_requests_expired`), backup/retention & isolated restore-verification scripts, and `docs/OPERATIONAL_RUNBOOK.md`. |
-| **Phase 7** | Load Testing & Performance Engineering | — | **PLANNED** | Reproducible Locust/benchmark scenarios on local hardware. |
+| **Phase 7** | Load Testing & Performance Engineering | `engineering/phase7-load-testing` (pending commit/merge) | **IMPLEMENTED & TESTED** (in-process baseline); live Locust **BLOCKED** (Docker daemon stopped) | Added `infra/loadtest/locustfile.py`, `scripts/run_local_benchmark.py`, `tests/test_loadtest_config.py`, and measured in-process baseline in `docs/LOAD_TESTING.md`. |
 | **Phase 8** | Production Readiness & Final Audit | — | **PLANNED** | End-to-end security/ops checklist, deployment guide, and final report. |
 
 ---
@@ -281,7 +281,34 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phases 7–8)
+### Phase 7 — Load Testing & Performance Engineering
+
+- **Branch:** `engineering/phase7-load-testing`
+- **Parent Commit:** `badcce5589fa2b8488afacf6f9ddf3fb4cc8d2da` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED** (Locust suite + in-process micro-benchmark executed; live `nginx`+`web-gunicorn` concurrency test **BLOCKED** while Docker Desktop daemon is stopped)
+
+#### 5.19 Implemented Changes
+
+1. **Locust Suite (`infra/loadtest/locustfile.py`)**
+   - Defined `BloodConnectGuestUser` and `BloodConnectAuthenticatedUser` covering `/health/live/`, `/api/v1/auth/token/`, `/api/v1/donors/` (admin + geographic), `/api/v1/blood-requests/`, and `/api/v1/connections/<id>/messages/` (recognizing `429` throttling).
+
+2. **In-Process Micro-Benchmark & Documentation (`scripts/run_local_benchmark.py`, `docs/LOAD_TESTING.md`, `tests/test_loadtest_config.py`)**
+   - Measured `50` sequential requests per scenario against SQLite `:memory:` with `25` synthetic geographic donors:
+     - `health_live`: `121.81` RPS, `p50=0.468 ms`, `p95=0.867 ms`, `error_rate=0.0`
+     - `api_donor_geo_search`: `146.05` RPS, `p50=8.766 ms`, `p95=11.683 ms`, `non-200=0.4` (`30` x `200`, `20` x `429` from `30/3600s` IP throttle)
+     - `api_blood_request_list`: `291.93` RPS, `p50=3.021 ms`, `p95=5.507 ms`, `error_rate=0.0`
+
+#### 5.20 Observed Verification Results (Phase 7)
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **Local Benchmark** | `.venv\Scripts\python.exe scripts/run_local_benchmark.py` | Completed 3 scenarios x 50 iterations | `0` |
+| **Load-Test Config Tests** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest tests/test_loadtest_config.py -q` | `2 passed in 0.05s` | `0` |
+| **Django / Migration / Bandit / pip / diff** | `check`, `makemigrations --check --dry-run`, `bandit -r apps config -q`, `pip check`, `git diff --check` | All clean / `No changes detected` | `0` |
+
+---
+
+### Phase Template (For Future Phase 8)
 
 When completing a future phase, append a new subsection following this structure:
 
