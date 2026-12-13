@@ -19,13 +19,16 @@ if ((Get-Item $BackupFile).Length -le 0) {
     throw "Backup file is empty: $BackupFile"
 }
 
+$containerTmp = "/tmp/bcbd_restore_verify.dump"
 try {
     docker compose exec -T $Service psql -U $User -d postgres -c "DROP DATABASE IF EXISTS $TempDatabase;" | Out-Null
     docker compose exec -T $Service psql -U $User -d postgres -c "CREATE DATABASE $TempDatabase;" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Failed to create temporary verification database." }
 
-    Get-Content -Path $BackupFile -Encoding Byte -ReadCount 0 |
-        docker compose exec -T $Service pg_restore -U $User -d $TempDatabase --no-owner --no-acl
+    docker compose cp $BackupFile "${Service}:$containerTmp"
+    if ($LASTEXITCODE -ne 0) { throw "docker compose cp failed with exit code $LASTEXITCODE" }
+
+    docker compose exec -T $Service pg_restore -U $User -d $TempDatabase --no-owner --no-acl $containerTmp
     if ($LASTEXITCODE -ne 0) { throw "pg_restore failed with exit code $LASTEXITCODE" }
 
     $tableCount = docker compose exec -T $Service psql -U $User -d $TempDatabase -t -A -c `
@@ -39,5 +42,6 @@ try {
     Write-Host ("Restore verification passed: {0} public tables, {1} migrations." -f $tableCount.Trim(), $migrationCount.Trim())
 }
 finally {
+    docker compose exec -T $Service rm -f $containerTmp | Out-Null
     docker compose exec -T $Service psql -U $User -d postgres -c "DROP DATABASE IF EXISTS $TempDatabase;" | Out-Null
 }

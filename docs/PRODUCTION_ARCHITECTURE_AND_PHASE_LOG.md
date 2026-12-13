@@ -331,6 +331,8 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 | **Migration Consistency** | `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run --settings=config.settings.test` | `No changes detected` | `0` |
 | **Bandit / pip / diff** | `bandit -r apps config -q`; `pip check`; `git diff --check` | Clean / No issues | `0` |
 
+- **Final Independent Audit & Docker Runtime Verification:** Completed in [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md) (`421 passed, 1 skipped, 51 subtests passed`, exit `0`; live backup/restore into `bcbd_restore_verify`, Celery `worker`/`beat`, `web-gunicorn`+`nginx` on `:8080`, and 5-user Locust run `48 reqs, 0% fails, p95=150ms` all passed). External providers (`BREVO_API_KEY`, `SMS_API_KEY`, `SENTRY_DSN`) remain **NOT CONFIGURED** locally.
+
 When completing a future phase, append a new subsection following this structure:
 
 - **Branch & Commit:** `<branch-name>` (`<commit-sha>`)

@@ -37,4 +37,4 @@ All required and optional environment variables are documented in `.env.example`
 
 - **Code rollback:** Revert or reset `deployment` to the prior verified merge commit; `compose.yaml` profiles isolate `infra` and `mail` services.
 - **Migration rollback:** `donors.0004` (`donors_geo_coords_idx`) is reversible via `python manage.py migrate donors 0003`.
-- **Database backup & restore:** Follow [OPERATIONAL_RUNBOOK.md](file:///d:/New%20folder%20(2)/BloodConnect-BD/docs/OPERATIONAL_RUNBOOK.md) using `scripts/backup_local_db.ps1` and `scripts/verify_backup_restore.ps1`.
+- **Database backup & restore:** Follow [OPERATIONAL_RUNBOOK.md](OPERATIONAL_RUNBOOK.md) using `scripts/backup_local_db.ps1` and `scripts/verify_backup_restore.ps1`.

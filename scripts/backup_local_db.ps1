@@ -21,10 +21,20 @@ if (Test-Path $backupPath) {
 }
 
 Write-Host "Creating custom-format PostgreSQL backup: $backupPath"
-docker compose exec -T $Service pg_dump -U $User -d $Database -Fc --no-owner --no-acl > $backupPath
-if ($LASTEXITCODE -ne 0) {
-    if (Test-Path $backupPath) { Remove-Item $backupPath -Force }
-    throw "pg_dump failed with exit code $LASTEXITCODE"
+$containerTmp = "/tmp/bcbd_backup_$timestamp.dump"
+try {
+    docker compose exec -T $Service pg_dump -U $User -d $Database -Fc --no-owner --no-acl -f $containerTmp
+    if ($LASTEXITCODE -ne 0) {
+        throw "pg_dump failed with exit code $LASTEXITCODE"
+    }
+    docker compose cp "${Service}:$containerTmp" $backupPath
+    if ($LASTEXITCODE -ne 0) {
+        if (Test-Path $backupPath) { Remove-Item $backupPath -Force }
+        throw "docker compose cp failed with exit code $LASTEXITCODE"
+    }
+}
+finally {
+    docker compose exec -T $Service rm -f $containerTmp | Out-Null
 }
 
 $fileInfo = Get-Item $backupPath
