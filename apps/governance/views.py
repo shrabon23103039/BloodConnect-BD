@@ -1,8 +1,9 @@
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
+
+from apps.accounts.permissions import require_active_account
 
 from apps.governance.forms import PrivacySettingsForm
 from apps.governance.models import (
@@ -24,8 +25,7 @@ SETTING_TYPES = {
 
 @login_required
 def privacy_settings(request):
-    if not request.user.is_active:
-        raise PermissionDenied
+    require_active_account(request.user)
 
     current = current_consent_state(request.user)
     initial = {name: current.get(consent_type, False) for name, consent_type in SETTING_TYPES.items()}

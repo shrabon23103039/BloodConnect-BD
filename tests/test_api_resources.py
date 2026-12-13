@@ -160,19 +160,17 @@ class ApiResourceTests(TestCase):
         )
         self.assertEqual(self.client.get(reverse("api_v1:donor_list")).json()["count"], 1)
 
-    def test_coordinate_query_does_not_enable_donor_matching(self):
+    def test_coordinate_query_excludes_donors_without_confirmed_coordinates(self):
         baseline = self.client.get(reverse("api_v1:donor_list"))
         coordinate_query = self.client.get(
             reverse("api_v1:donor_list"),
-            {"latitude": "23.7465", "longitude": "90.3760", "radius": "5"},
+            {"latitude": "23.7465", "longitude": "90.3760", "radius_km": "5"},
         )
 
         self.assertEqual(baseline.status_code, 200)
         self.assertEqual(coordinate_query.status_code, 200)
-        self.assertEqual(
-            [row["id"] for row in coordinate_query.json()["results"]],
-            [row["id"] for row in baseline.json()["results"]],
-        )
+        self.assertEqual(len(baseline.json()["results"]), 1)
+        self.assertEqual(coordinate_query.json()["results"], [])
 
     def test_guest_api_search_filters_city_locations_without_exposing_private_fields(self):
         corporation = self.location(
@@ -763,3 +761,148 @@ class ApiResourceTests(TestCase):
         self.assertEqual(throttled.json()["error"]["code"], "RATE_LIMITED")
         self.assertEqual(throttled["Retry-After"], "60")
         self.assertEqual(Message.objects.count(), 30)
+
+    def test_donor_search_and_detail_api_geo_parity_keeps_private_fields_hidden(self):
+        from django.utils import timezone
+        from apps.donors.models import DonorAreaLocationSource
+        from apps.governance.models import ConsentType, record_consent
+
+        geo_user = self.make_user("geo-api-donor@example.test")
+        geo_profile = DonorProfile.objects.create(
+            user=geo_user,
+            blood_group=BloodGroup.B_POSITIVE,
+            donation_area_label="Mirpur Private Label",
+            donation_area_latitude="23.80410000",
+            donation_area_longitude="90.36670000",
+            location_source=DonorAreaLocationSource.MAP_PIN,
+            location_confirmed_at=timezone.now(),
+            availability_status=AvailabilityStatus.AVAILABLE,
+            public_alias="Geo API Donor",
+            visibility_enabled=True,
+            profile_status=DonorProfileStatus.ACTIVE,
+        )
+        record_consent(
+            user=geo_user,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="draft-1",
+            granted=True,
+        )
+        record_consent(
+            user=geo_user,
+            consent_type=ConsentType.DONOR_AREA_STORAGE,
+            policy_version="draft-1",
+            granted=True,
+        )
+
+        # Without geo params, existing administrative-only donor_list excludes map-only profiles.
+        no_geo = self.client.get(reverse("api_v1:donor_list"))
+        self.assertEqual(no_geo.status_code, 200)
+        self.assertNotIn(str(geo_profile.pk), [row["id"] for row in no_geo.json()["results"]])
+
+        # With geo params, geo_profile is returned without coordinates, email, or phone.
+        geo_resp = self.client.get(
+            reverse("api_v1:donor_list"),
+            {"latitude": "23.8041", "longitude": "90.3667", "radius_km": "10"},
+        )
+        self.assertEqual(geo_resp.status_code, 200)
+        results = geo_resp.json()["results"]
+        self.assertEqual([row["id"] for row in results], [str(geo_profile.pk)])
+        self.assertIsNone(results[0]["district"])
+        self.assertNotIn("donation_area_latitude", results[0])
+        self.assertNotIn("email", results[0])
+
+        # DonorDetailApiView supports contactable() geo-only donors.
+        detail_resp = self.client.get(reverse("api_v1:donor_detail", args=[geo_profile.pk]))
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(detail_resp.json()["public_alias"], "Geo API Donor")
+
+        # Invalid geo params return 400.
+        self.assertEqual(
+            self.client.get(reverse("api_v1:donor_list"), {"latitude": "95", "longitude": "90"}).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get(reverse("api_v1:donor_list"), {"latitude": "23.8", "longitude": "90.3", "radius_km": "99"}).status_code,
+            400,
+        )
+
+    def test_blood_request_api_permissions_and_write_throttling(self):
+        from django.utils import timezone
+        from datetime import timedelta
+        from apps.requests.models import RequestUrgency
+        from apps.requests.services import create_blood_request
+
+        br = create_blood_request(
+            user=self.recipient,
+            values={
+                "blood_group": BloodGroup.O_POSITIVE,
+                "units_requested": 1,
+                "required_at": timezone.now() + timedelta(days=2),
+                "division": self.division,
+                "district": self.district,
+                "urgency": RequestUrgency.URGENT,
+                "public_listing_enabled": True,
+            },
+            publish=True,
+        )
+        list_url = reverse("api_v1:blood_request_list")
+        detail_url = reverse("api_v1:blood_request_detail", args=[br.pk])
+        cancel_url = reverse("api_v1:blood_request_transition", args=[br.pk, "cancel"])
+
+        # Public GET remains 200; anonymous write methods return 401.
+        self.assertEqual(self.client.get(list_url).status_code, 200)
+        self.assertEqual(self.client.get(detail_url).status_code, 200)
+        self.assertEqual(self.client.post(list_url, {}, format="json").status_code, 401)
+        self.assertEqual(self.client.patch(detail_url, {"units_requested": 2}, format="json").status_code, 401)
+        self.assertEqual(self.client.post(cancel_url, {}, format="json").status_code, 401)
+
+        # Authenticated PATCH enforces 30/3600s IP throttle.
+        self.authenticate(self.recipient)
+        for _ in range(30):
+            resp = self.client.patch(detail_url, {"units_requested": 2}, format="json")
+            self.assertEqual(resp.status_code, 200)
+        throttled_patch = self.client.patch(detail_url, {"units_requested": 2}, format="json")
+        self.assertEqual(throttled_patch.status_code, 429)
+
+        # Transition endpoint enforces 30/3600s IP throttle too.
+        for _ in range(30):
+            resp = self.client.post(cancel_url, {}, format="json")
+            self.assertEqual(resp.status_code, 200)
+        throttled_cancel = self.client.post(cancel_url, {}, format="json")
+        self.assertEqual(throttled_cancel.status_code, 429)
+
+    def test_trusted_vs_untrusted_proxy_ip_extraction_and_account_status_gates(self):
+        from django.test import RequestFactory, override_settings
+        from apps.accounts.models import AccountStatus
+        from apps.accounts.throttling import client_ip_from_request
+
+        rf = RequestFactory()
+        spoofed_req = rf.get(
+            "/",
+            REMOTE_ADDR="198.51.100.10",
+            HTTP_X_FORWARDED_FOR="203.0.113.5, 10.0.0.2",
+        )
+        # Untrusted REMOTE_ADDR ignores X-Forwarded-For.
+        self.assertEqual(client_ip_from_request(spoofed_req), "198.51.100.10")
+
+        trusted_req = rf.get(
+            "/",
+            REMOTE_ADDR="10.0.0.2",
+            HTTP_X_FORWARDED_FOR="192.0.2.99, 203.0.113.7, 10.0.0.2",
+        )
+        with override_settings(TRUSTED_PROXY_IPS=("10.0.0.0/8",)):
+            self.assertEqual(client_ip_from_request(trusted_req), "203.0.113.7")
+
+        # Pending account is rejected uniformly on privacy_settings and donor_profile_editor.
+        from django.core.exceptions import PermissionDenied
+        from apps.accounts.permissions import require_active_account
+
+        pending = self.make_user("pending-gate@example.test")
+        pending.account_status = AccountStatus.PENDING
+        pending.save(update_fields=["account_status"])
+        web_client = self.client_class()
+        web_client.force_login(pending)
+        self.assertEqual(web_client.get(reverse("governance:privacy_settings")).status_code, 302)
+        self.assertEqual(web_client.get(reverse("donors:profile")).status_code, 302)
+        with self.assertRaises(PermissionDenied):
+            require_active_account(pending)

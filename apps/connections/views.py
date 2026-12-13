@@ -173,10 +173,13 @@ def accepted_connection_detail(request, connection_id):
         ),
         pk=connection_id,
     )
-    channels = get_disclosed_contact_channels(
-        recipient=request.user,
-        connection_id=connection.pk,
-    )
+    try:
+        channels = get_disclosed_contact_channels(
+            recipient=request.user,
+            connection_id=connection.pk,
+        )
+    except (PermissionDenied, ValidationError) as error:
+        raise Http404 from error
     return render(
         request,
         "connections/connection_detail.html",

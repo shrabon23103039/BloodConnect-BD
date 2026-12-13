@@ -658,7 +658,7 @@ class ContactRequestServiceTests(TestCase):
         response = self.client.get(url)
         self.assertContains(response, self.donor_user.email)
         self.client.force_login(self.other_user)
-        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.get(url).status_code, 404)
 
     def test_chat_page_is_shared_by_participants_and_hides_other_connection_ids(self):
         connection = self.accept(self.create())
@@ -1805,7 +1805,9 @@ class IntegrityAndIncrementalChatTests(TestCase):
         other.account_status = AccountStatus.ACTIVE
         other.save(update_fields=["account_status"])
         self.client.force_login(other)
-        self.assertEqual(self.client.get(detail_url).status_code, 403)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
+        self.client.force_login(self.donor_user)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)
 
         # Message idempotency key prevents duplicate messages on retry.
         self.client.force_login(self.requester)

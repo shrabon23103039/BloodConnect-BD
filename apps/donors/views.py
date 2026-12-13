@@ -16,6 +16,7 @@ from apps.accounts.models import (
     VerificationChannel,
     VerificationPurpose,
 )
+from apps.accounts.permissions import require_active_account
 from apps.accounts.privacy import mask_phone_number
 from apps.accounts.throttling import limited_by_ip
 from apps.donors.forms import DonorProfileForm
@@ -101,8 +102,7 @@ def donor_search(request):
 @login_required
 @require_http_methods(["GET", "POST"])
 def donor_profile_editor(request):
-    if not request.user.is_active:
-        raise PermissionDenied
+    require_active_account(request.user)
     profile = DonorProfile.objects.filter(user=request.user).first()
 
     if request.method == "POST":

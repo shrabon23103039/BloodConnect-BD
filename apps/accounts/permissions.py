@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 
+from django.core.exceptions import PermissionDenied
 from rest_framework.permissions import BasePermission
 
 from apps.accounts.models import AccountStatus
@@ -36,6 +37,12 @@ def has_role(user, role: AccountRole | str) -> bool:
     if role_name in {AccountRole.MODERATOR, AccountRole.ORGANIZATION_USER}:
         return user.groups.filter(name=role_name).exists()
     return False
+
+
+def require_active_account(user) -> None:
+    """Enforce that the current user is authenticated with AccountStatus.ACTIVE."""
+    if not has_role(user, AccountRole.AUTHENTICATED_USER):
+        raise PermissionDenied("Verify your account before using BloodConnect.")
 
 
 class IsActiveAccount(BasePermission):
