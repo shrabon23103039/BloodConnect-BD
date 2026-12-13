@@ -26,5 +26,8 @@ def expire_due_blood_requests_task(self, batch_size=500):
         raise ValueError("batch_size must be between 1 and 500")
     expired = expire_due_blood_requests(batch_size=batch_size)
     if expired:
-        logger.info("Expired due blood requests.", extra={"expired_count": expired})
+        logger.info(
+            "Expired due blood requests.",
+            extra={"event": "blood_requests_expired", "expired_count": expired},
+        )
     return expired

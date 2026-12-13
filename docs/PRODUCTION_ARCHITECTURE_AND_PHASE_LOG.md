@@ -58,7 +58,7 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 | **Phase 3** | Geographic Search & PostGIS Evaluation | `engineering/phase3-postgis` (pending commit/merge) | **IMPLEMENTED & TESTED** (indexed bounding-box + Haversine; PostGIS deferred) | Evaluated PostGIS vs. current stack; added partial composite coordinate index `donors_geo_coords_idx` (`0004`) and single-query verification. |
 | **Phase 4** | Background Task Reliability | `engineering/phase4-background-jobs` (pending commit/merge) | **IMPLEMENTED & TESTED** | Structured retry/timeout/failure logging without PII in `process_notification`, `expire_due_blood_requests_task` scheduled in `CELERY_BEAT_SCHEDULE`, and `tests/test_background_tasks.py`. |
 | **Phase 5** | Real-Time Communication Evaluation | `engineering/phase5-realtime` (pending commit/merge) | **REVIEWED (NOT IMPLEMENTED)** | Evaluated `static/js/connection_chat.js` (4s–12s backoff polling, `visibilitychange` pause, `client_message_id` idempotency); retained HTTP polling and deferred Django Channels/WebSockets. |
-| **Phase 6** | Monitoring, Logging, Backups & Recovery | — | **PLANNED** | Structured logging, backup/restore scripts & verification, and operational runbooks. |
+| **Phase 6** | Monitoring, Logging, Backups & Recovery | `engineering/phase6-observability` (pending commit/merge) | **IMPLEMENTED & TESTED** (scripts/tests); live restore **BLOCKED** (Docker daemon stopped) | Structured JSON task events (`notification_retry`, `notification_failed`, `blood_requests_expired`), backup/retention & isolated restore-verification scripts, and `docs/OPERATIONAL_RUNBOOK.md`. |
 | **Phase 7** | Load Testing & Performance Engineering | — | **PLANNED** | Reproducible Locust/benchmark scenarios on local hardware. |
 | **Phase 8** | Production Readiness & Final Audit | — | **PLANNED** | End-to-end security/ops checklist, deployment guide, and final report. |
 
@@ -247,7 +247,41 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phases 6–8)
+### Phase 6 — Monitoring, Logging, Backups & Recovery
+
+- **Branch:** `engineering/phase6-observability`
+- **Parent Commit:** `d7a85e7c5fa3fa29c74e8bfb75524f88ab97fc94` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED** (logging, health checks, PowerShell AST & unit tests verified; live `pg_dump`/`pg_restore` execution **BLOCKED** while Docker Desktop daemon is stopped)
+
+#### 5.16 Implemented Changes
+
+1. **Structured Task Event Logging (`config/logging.py`, `apps/notifications/tasks.py`, `apps/requests/tasks.py`)**
+   - Added `notification_retry`, `notification_failed`, and `blood_requests_expired` to `JsonFormatter`'s `_EVENTS` allowlist (and `notification_retry`/`notification_failed` to `_ERROR_TYPE_EVENTS`).
+   - Wired `event` fields in `process_notification` and `expire_due_blood_requests_task` without logging recipient PII or secrets.
+   - `SENTRY_DSN` remains **NOT CONFIGURED** (optional production setting).
+
+2. **Database Backup, Retention & Restore Verification (`scripts/backup_local_db.ps1`, `scripts/verify_backup_restore.ps1`, `docs/OPERATIONAL_RUNBOOK.md`)**
+   - `scripts/backup_local_db.ps1`: Dumps local PostgreSQL in custom format (`-Fc`) to host `backups/` with non-empty verification and retention pruning (`RetainCount = 7`).
+   - `scripts/verify_backup_restore.ps1`: Restores into isolated `bcbd_restore_verify`, checks public tables & `django_migrations`, and drops the temporary DB in `finally` (refusing to target `bcbd_dev` or `postgres`).
+   - `docs/OPERATIONAL_RUNBOOK.md`: Documents `/health/live/`, `/health/ready/`, structured logging, Redis/Celery checks, and backup/restore verification.
+
+3. **Tests (`tests/test_observability_ops.py`)**
+   - Verified `JsonFormatter` PII-free serialization of `notification_failed`, `/health/ready/` `503` on Redis outage, and backup/restore script safety guards.
+
+#### 5.17 Observed Verification Results (Phase 6)
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **PowerShell AST Check** | `Parser::ParseFile` on `backup_local_db.ps1` & `verify_backup_restore.ps1` | `PS_PARSE_OK` | `0` |
+| **Observability & Task Tests** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest tests/test_observability_ops.py tests/test_health_logging.py tests/test_background_tasks.py -q` | `22 passed, 10 warnings in 2.89s` | `0` |
+| **Django / Migration / Bandit / pip / diff** | `check`, `makemigrations --check --dry-run`, `bandit -r apps config -q`, `pip check`, `git diff --check` | All clean / `No changes detected` | `0` |
+
+#### 5.18 Known Limitations (Phase 6)
+- A backup is not operationally verified until `scripts/verify_backup_restore.ps1` executes against a running PostgreSQL container; live restore testing remains **BLOCKED** until Docker Desktop is started on the host.
+
+---
+
+### Phase Template (For Future Phases 7–8)
 
 When completing a future phase, append a new subsection following this structure:
 

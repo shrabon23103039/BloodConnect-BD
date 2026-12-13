@@ -17,6 +17,9 @@ _EVENTS = {
     "verification_delivery_failed",
     "password_reset_delivery_failed",
     "password_reset_delivery_result",
+    "notification_retry",
+    "notification_failed",
+    "blood_requests_expired",
 }
 _ERROR_TYPE_EVENTS = {
     "oauth_start_failed",
@@ -26,6 +29,8 @@ _ERROR_TYPE_EVENTS = {
     "brevo_email_delivery_failed",
     "verification_delivery_failed",
     "password_reset_delivery_failed",
+    "notification_retry",
+    "notification_failed",
 }
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
 _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
