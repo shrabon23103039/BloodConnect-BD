@@ -56,7 +56,7 @@ The table below distinguishes between what is currently **IMPLEMENTED** (and whe
 | **Phase 1** | Production Security & API Hardening | `hardening/phase1-api-security` (`9b08f124f629348883ae61162d47a0b0b25d346b`) -> merged into `deployment` (`2fd7181ab9cbb3133a517bd0b6c4c305c33913e8`) | **IMPLEMENTED, TESTED & MERGED** | Geographic API parity, trusted reverse-proxy IP extraction, connection IDOR `404` parity, blood-request API permissions/throttling, standardized `require_active_account()`. |
 | **Phase 2** | Production-Like Local Infrastructure | `engineering/phase2-local-infrastructure` (pending commit/merge) | **IMPLEMENTED & TESTED** (config/static); runtime `up` **BLOCKED** (Docker daemon stopped) | Compose profiles (`infra`, `mail`), Gunicorn + Nginx reverse proxy, Mailpit dev-only SMTP, persistent Redis AOF volume, 8 GB RAM `mem_limit` budgets, and `docs/LOCAL_INFRASTRUCTURE.md`. |
 | **Phase 3** | Geographic Search & PostGIS Evaluation | `engineering/phase3-postgis` (pending commit/merge) | **IMPLEMENTED & TESTED** (indexed bounding-box + Haversine; PostGIS deferred) | Evaluated PostGIS vs. current stack; added partial composite coordinate index `donors_geo_coords_idx` (`0004`) and single-query verification. |
-| **Phase 4** | Background Task Reliability | — | **PLANNED** | Celery retry policies, idempotency, on-commit dispatch, and task failure visibility. |
+| **Phase 4** | Background Task Reliability | `engineering/phase4-background-jobs` (pending commit/merge) | **IMPLEMENTED & TESTED** | Structured retry/timeout/failure logging without PII in `process_notification`, `expire_due_blood_requests_task` scheduled in `CELERY_BEAT_SCHEDULE`, and `tests/test_background_tasks.py`. |
 | **Phase 5** | Real-Time Communication Evaluation | — | **PLANNED** | Evaluate HTTP polling vs. Django Channels/WebSockets. |
 | **Phase 6** | Monitoring, Logging, Backups & Recovery | — | **PLANNED** | Structured logging, backup/restore scripts & verification, and operational runbooks. |
 | **Phase 7** | Load Testing & Performance Engineering | — | **PLANNED** | Reproducible Locust/benchmark scenarios on local hardware. |
@@ -200,7 +200,39 @@ All checks below were executed on `hardening/phase1-api-security` against the Ph
 
 ---
 
-### Phase Template (For Future Phases 4–8)
+### Phase 4 — Background Task Reliability
+
+- **Branch:** `engineering/phase4-background-jobs`
+- **Parent Commit:** `9264c40635a3db518157a356c7022f1254ea98bd` (`deployment`)
+- **Status:** **IMPLEMENTED & TESTED**
+
+#### 5.12 Implemented Changes
+
+1. **Notification Failure & Timeout Observability (`apps/notifications/tasks.py`)**
+   - Added structured `logger.warning` on transient delivery retries and `SoftTimeLimitExceeded`, and `logger.error` when `max_retries` is exhausted or `PermanentNotificationDeliveryError` is raised.
+   - Logs record only `notification_id`, `channel`, `retry`/`max_retries`, and `error_type`—never recipient email, phone number, or message body.
+   - `SoftTimeLimitExceeded` now retries up to `max_retries` and transitions the outbox row to `DeliveryStatus.FAILED` if exhausted, preventing silent stuck `PENDING` rows.
+
+2. **Scheduled Expired Blood Request Cleanup (`apps/requests/tasks.py`, `config/settings/base.py`)**
+   - Added `expire_due_blood_requests_task` (`acks_late=True`, `autoretry_for=(OperationalError,)`, bounded `batch_size` `1..500`) delegating to `expire_due_blood_requests()`.
+   - Registered `"expire-due-blood-requests-every-5-minutes"` (`300.0s`) in `CELERY_BEAT_SCHEDULE`.
+
+3. **Regression Tests (`tests/test_background_tasks.py`)**
+   - Verified transient retry logging (without recipient PII), permanent failure `FAILED` transition, `SoftTimeLimitExceeded` retry + exhaustion, `redrive_pending_notifications` bounds & stable `task_id`, and `expire_due_blood_requests_task` + Beat schedule registration.
+
+#### 5.13 Observed Verification Results (Phase 4)
+
+| Check | Command | Observed Result | Exit Code |
+|---|---|---|---|
+| **Background Task & Blood Request Tests** | `$env:DJANGO_SETTINGS_MODULE = "config.settings.test"; .venv\Scripts\python.exe -m pytest tests/test_background_tasks.py tests/test_blood_requests.py -q` | `12 passed in 2.72s` | `0` |
+| **Django / Migration / Bandit / pip / diff** | `check`, `makemigrations --check --dry-run`, `bandit -r apps config -q`, `pip check`, `git diff --check` | All clean / `No changes detected` | `0` |
+
+#### 5.14 Known Limitations (Phase 4)
+- Broker/Redis round-trip execution under a live Celery worker was not run because Docker Desktop daemon is stopped on this host; task logic and retry/idempotency contracts were verified in eager test mode with mocked adapters.
+
+---
+
+### Phase Template (For Future Phases 5–8)
 
 When completing a future phase, append a new subsection following this structure:
 
