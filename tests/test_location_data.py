@@ -539,7 +539,9 @@ class SyntheticLocationWorkflowTests(TestCase):
         )
         self.user.account_status = AccountStatus.ACTIVE
         self.user.email_verified_at = timezone.now()
-        self.user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+        self.user.phone_e164 = "+8801700000501"
+        self.user.phone_verified_at = timezone.now()
+        self.user.save(update_fields=["account_status", "email_verified_at", "phone_e164", "phone_verified_at", "updated_at"])
 
     def test_synthetic_import_cascade_profile_edit_and_combined_donor_search(self):
         self.assertEqual(Location.objects.filter(level=LocationLevel.DIVISION).count(), 2)

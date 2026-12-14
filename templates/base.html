@@ -4,10 +4,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#9f1d20">
+  <meta name="theme-color" content="#C8101E">
   <meta name="description" content="BloodConnect BD helps people discover potential blood donors and request contact with donor consent.">
   <title>{% block title %}BloodConnect BD{% endblock %}</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'img/brand/favicon-32x32.png' %}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{% static 'img/brand/favicon-16x16.png' %}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'img/brand/apple-touch-icon.png' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/site.css' %}">
   {% if user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/authenticated_app.css' %}">{% endif %}
@@ -18,26 +20,97 @@
 <body{% if not user.is_authenticated %} class="public-site"{% endif %}>
   <a class="skip-link" href="#main-content">Skip to main content</a>
   {% if user.is_authenticated %}
-  <div class="app-shell{% if request.resolver_match.url_name == 'home' or request.resolver_match.namespace == 'donors' and request.resolver_match.url_name == 'search' or request.resolver_match.namespace == 'donors' and request.resolver_match.url_name == 'profile' or request.resolver_match.namespace == 'requests' or request.resolver_match.namespace == 'connections' or request.resolver_match.namespace == 'notifications' or request.resolver_match.namespace == 'governance' or request.resolver_match.url_name == 'google_link' or request.resolver_match.url_name == 'phone_add' or request.resolver_match.url_name == 'phone_verify' or request.resolver_match.url_name == 'connection_conversation' or request.resolver_match.url_name == 'connection_inbox' %} app-shell--redesigned-workspace{% endif %}">
-    <aside class="app-sidebar" aria-label="Application navigation">
-      <a class="app-brand" href="{% url 'home' %}"><span class="app-brand-mark" aria-hidden="true">B</span><span>BloodConnect <small>BD</small></span></a>
+  <div class="app-shell app-shell--redesigned-workspace" id="app-shell">
+    <script>try{if(localStorage.getItem("bcbd.sidebarCollapsed")==="true"){document.getElementById("app-shell").classList.add("is-sidebar-collapsed");}}catch(e){}</script>
+    <aside class="app-sidebar" id="app-sidebar" aria-label="Application navigation">
+      <a class="app-brand" href="{% url 'home' %}" title="BloodConnect BD"><span class="app-brand-mark" aria-hidden="true"><img src="{% static 'img/brand/bloodconnect-symbol.png' %}" alt="" width="28" height="25"></span><span>BloodConnect <small>BD</small></span></a>
       {% include "_app_navigation.html" with mobile=False %}
       <p class="app-sidebar-note">A donor coordination platform.<br>Not a blood bank or medical service.</p>
     </aside>
     <div class="app-workspace">
       <header class="app-topbar">
-        <button class="app-menu-toggle" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobile-app-navigation" aria-controls="mobile-app-navigation" aria-label="Open navigation menu"><span class="app-menu-glyph" aria-hidden="true"></span></button>
-        <div class="app-topbar-label">BloodConnect <span>/</span> {% if request.resolver_match.url_name == 'home' %}Dashboard{% else %}Your account{% endif %}</div>
+        <div class="app-topbar-left">
+          <button class="app-sidebar-toggle" type="button" id="app-sidebar-toggle" aria-controls="app-sidebar" aria-expanded="true" aria-label="Toggle sidebar navigation" title="Collapse or expand sidebar">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
+          <button class="app-menu-toggle" type="button" data-bs-toggle="offcanvas" data-bs-target="#mobile-app-navigation" aria-controls="mobile-app-navigation" aria-label="Open navigation menu"><span class="app-menu-glyph" aria-hidden="true"></span></button>
+          <a class="app-topbar-brand" href="{% url 'home' %}">
+            <span class="app-topbar-brand-mark" aria-hidden="true"><img src="{% static 'img/brand/bloodconnect-symbol.png' %}" alt="" width="24" height="21"></span>
+            <span class="app-topbar-brand-text"><strong>BloodConnect BD</strong><small>Donor Coordination Platform</small></span>
+          </a>
+          {% with current=request.resolver_match %}
+          <span class="app-topbar-title">
+            {% if current.url_name == 'home' %}Dashboard
+            {% elif current.namespace == 'donors' and current.url_name == 'search' %}Find Donors
+            {% elif current.namespace == 'donors' and current.url_name == 'profile' %}Donor Profile
+            {% elif current.url_name == 'connection_detail' %}Accepted Connection
+            {% elif current.url_name == 'connection_inbox' or current.url_name == 'connection_conversation' %}Chat
+            {% elif current.namespace == 'requests' or current.namespace == 'connections' %}Requests
+            {% elif current.namespace == 'notifications' %}Notifications
+            {% elif current.namespace == 'governance' %}Privacy &amp; Security
+            {% elif current.url_name == 'google_link' or current.url_name == 'phone_add' or current.url_name == 'phone_verify' %}Account Settings
+            {% elif current.url_name == 'safety' %}Help &amp; Support
+            {% else %}Workspace
+            {% endif %}
+          </span>
+          {% endwith %}
+        </div>
         <div class="app-topbar-actions">
-          <a class="app-notification-link" href="{% url 'notifications:list' %}" aria-label="{% if unread_notification_count %}Notifications, {{ unread_notification_count }} unread{% else %}Notifications{% endif %}"{% if request.resolver_match.namespace == 'notifications' %} aria-current="page"{% endif %}>
+          <a class="app-topbar-icon-btn" href="{% url 'donors:search' %}" aria-label="Find donors" title="Find donors">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="6.8"/><path d="m16.2 16.2 4.3 4.3"/></svg>
+          </a>
+          <a class="app-notification-link" href="{% url 'notifications:list' %}" aria-label="{% if unread_notification_count %}Notifications, {{ unread_notification_count }} unread{% else %}Notifications{% endif %}" title="Notifications"{% if request.resolver_match.namespace == 'notifications' %} aria-current="page"{% endif %}>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
             {% if unread_notification_count %}<span class="app-notification-count" aria-hidden="true">{{ unread_notification_count }}</span>{% endif %}
           </a>
-          <div class="app-user-chip"><span class="app-user-avatar" aria-hidden="true">{{ user.display_name|default:user.get_username|slice:":1"|upper }}</span><span>{{ user.display_name|default:user.get_username }}</span></div>
+          <div class="app-profile-menu" id="app-profile-menu">
+            <button class="app-user-chip app-profile-trigger" type="button" id="app-profile-trigger" aria-expanded="false" aria-haspopup="menu" aria-controls="app-profile-dropdown">
+              <span class="app-user-avatar" aria-hidden="true">{{ user.display_name|default:user.get_username|slice:":1"|upper }}</span>
+              <span class="app-user-name">{{ user.display_name|default:user.get_username }}</span>
+              <svg class="app-profile-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div class="app-profile-dropdown" id="app-profile-dropdown" role="menu" aria-labelledby="app-profile-trigger" hidden>
+              <div class="app-profile-dropdown-head">
+                <span class="app-user-avatar app-user-avatar--lg" aria-hidden="true">{{ user.display_name|default:user.get_username|slice:":1"|upper }}</span>
+                <div class="app-profile-dropdown-identity">
+                  <strong>{{ user.display_name|default:user.get_username }}</strong>
+                  <span>{% if user.donor_profile %}Donor Account{% else %}Requester Account{% endif %}</span>
+                </div>
+              </div>
+              <div class="app-profile-dropdown-list">
+                <a class="app-profile-item" href="{% url 'donors:profile' %}" role="menuitem">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="7.5" r="3.8"/><path d="M4.5 20.5c.7-3.8 3.5-5.8 7.5-5.8s6.8 2 7.5 5.8"/></svg>
+                  <span>My Profile</span>
+                </a>
+                <a class="app-profile-item" href="{% url 'accounts:google_link' %}" role="menuitem">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.2a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4 1Z"/></svg>
+                  <span>Account Settings</span>
+                </a>
+                <a class="app-profile-item" href="{% url 'governance:privacy_settings' %}" role="menuitem">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 3v6c0 5-3.4 8-8 9.8C7.4 20 4 17 4 12V6z"/><path d="m9.5 12 1.8 1.8 3.7-3.7"/></svg>
+                  <span>Privacy &amp; Security</span>
+                </a>
+                <a class="app-profile-item" href="{% url 'safety' %}" role="menuitem">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.4 1.6c-1.2 1.2-1.9 1.5-1.9 2.9m0 3.5h.01"/></svg>
+                  <span>Help &amp; Support</span>
+                </a>
+              </div>
+              <form method="post" action="{% url 'accounts:logout' %}" class="app-profile-signout-form">
+                {% csrf_token %}
+                <button class="app-profile-item app-profile-signout" type="submit" role="menuitem">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+                  <span>Sign Out</span>
+                </button>
+              </form>
+            </div>
+          </div>
         </div>
       </header>
       <div class="offcanvas offcanvas-start app-mobile-drawer" tabindex="-1" id="mobile-app-navigation" aria-labelledby="mobile-app-navigation-title">
-        <div class="offcanvas-header"><h2 class="offcanvas-title" id="mobile-app-navigation-title">Navigation</h2><button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close navigation"></button></div>
+        <div class="offcanvas-header">
+          <h2 class="offcanvas-title" id="mobile-app-navigation-title"><span class="app-brand-mark" aria-hidden="true"><img src="{% static 'img/brand/bloodconnect-symbol.png' %}" alt="" width="26" height="23"></span><span>BloodConnect BD</span></h2>
+          <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close navigation"></button>
+        </div>
         <div class="offcanvas-body">{% include "_app_navigation.html" with mobile=True %}</div>
       </div>
   {% else %}
@@ -45,8 +118,7 @@
     <nav class="navbar navbar-expand-lg" aria-label="Main navigation">
       <div class="container">
         <a class="navbar-brand brand-mark" href="{% url 'home' %}">
-          <span class="brand-icon" aria-hidden="true">B</span>
-          <span>BloodConnect <span class="brand-country">BD</span></span>
+          <img src="{% static 'img/brand/bloodconnect-logo-horizontal.png' %}" alt="BloodConnect BD" class="brand-logo-horizontal" width="186" height="40">
         </a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#site-navigation" aria-controls="site-navigation" aria-expanded="false" aria-label="Toggle navigation">
           <span class="navbar-toggler-icon"></span>
@@ -70,14 +142,20 @@
     {% block content %}{% endblock %}
   </main>
   {% if user.is_authenticated %}
-      <footer class="app-footer">BloodConnect BD <span>|</span> Donor discovery and contact coordination</footer>
+      <footer class="app-footer">
+        <a class="app-footer-brand" href="{% url 'home' %}"><img src="{% static 'img/brand/bloodconnect-symbol.png' %}" alt="" width="20" height="18"><span>BloodConnect BD</span></a>
+        <span aria-hidden="true">|</span>
+        <span>Donor discovery and contact coordination</span>
+      </footer>
     </div>
   </div>
   {% else %}
   <footer class="site-footer">
     <div class="container footer-layout">
       <div>
-        <a class="footer-brand" href="{% url 'home' %}">BloodConnect BD</a>
+        <a class="footer-brand" href="{% url 'home' %}">
+          <img src="{% static 'img/brand/bloodconnect-logo-horizontal.png' %}" alt="BloodConnect BD" class="footer-brand-logo" width="158" height="34">
+        </a>
         <p class="footer-note">A donor discovery and contact coordination project. Not a blood bank or medical service.</p>
       </div>
       <nav aria-label="Footer navigation" class="footer-links">
@@ -92,6 +170,7 @@
   </footer>
   {% endif %}
   <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}" defer></script>
+  <script src="{% static 'js/bd_phone_input.js' %}" defer></script>
   {% if user.is_authenticated %}<script src="{% static 'js/app_shell.js' %}" defer></script>{% endif %}
   {% block extra_scripts %}{% endblock %}
 </body>

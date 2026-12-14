@@ -54,6 +54,14 @@ CELERY_ENABLED = (
 CELERY_BROKER_URL = (
     redis_database_url(REDIS_URL, 1, require_tls=True) if CELERY_ENABLED else ""
 )
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [redis_database_url(REDIS_URL, 2, require_tls=True)],
+        },
+    }
+}
 NOTIFICATION_DELIVERY_MODE = "disabled"
 if DATABASES["default"]["OPTIONS"].get("sslmode") not in {"require", "verify-ca", "verify-full"}:
     raise ImproperlyConfigured("Production DATABASE_URL must require PostgreSQL TLS with sslmode.")

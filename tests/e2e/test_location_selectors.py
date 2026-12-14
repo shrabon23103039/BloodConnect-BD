@@ -58,7 +58,10 @@ def make_active_user(email, display_name):
     )
     user.account_status = AccountStatus.ACTIVE
     user.email_verified_at = timezone.now()
-    user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+    suffix = f"{sum(ord(c) for c in email) % 10000:04d}"
+    user.phone_e164 = f"+880170000{suffix}"
+    user.phone_verified_at = timezone.now()
+    user.save(update_fields=["account_status", "email_verified_at", "phone_e164", "phone_verified_at", "updated_at"])
     return user
 
 
@@ -695,7 +698,7 @@ def test_finder_selectors_filter_synthetic_donor(live_server):
             )
         ).to_have_count(1)
         form.locator("select[name='upazila']").select_option(str(upazila.pk))
-        form.locator("select[name='blood_group']").select_option("O+")
+        form.locator(".donor-search__blood-grid").get_by_text("O+", exact=True).click()
         form.get_by_role(
             "button", name="Search donors"
         ).click()
@@ -818,7 +821,7 @@ def test_finder_ignores_stale_parent_response(live_server):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_finder_nearby_ui_submits_coordinates_and_radius_for_geographic_search(live_server):
+def test_finder_location_and_radius_are_preview_only_and_not_submitted(live_server):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         context = browser.new_context(geolocation={"latitude": 23.8, "longitude": 90.4})
@@ -830,20 +833,19 @@ def test_finder_nearby_ui_submits_coordinates_and_radius_for_geographic_search(l
         page.get_by_role("button", name="Use my location").click()
         expect(page.get_by_role("status").filter(has_text="Device location selected")).to_be_visible()
         page.get_by_role("button", name="Confirm location").click()
-        expect(
-            page.get_by_role("status").filter(
-                has_text="Click Search donors to filter eligible donors within the selected radius"
-            )
-        ).to_be_visible()
-        expect(page.get_by_role("button", name="10 km")).to_have_attribute("aria-pressed", "true")
+        expect(page.locator('[data-role="location-status"]')).to_contain_text(
+            "Nearby matching is unavailable. Use administrative area filters to search."
+        )
         page.get_by_role("button", name="20 km").click()
         expect(page.get_by_role("button", name="20 km")).to_have_attribute("aria-pressed", "true")
 
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.get_by_role("button", name="Search donors").click()
-        assert "latitude=23.80000000" in page.url
-        assert "longitude=90.40000000" in page.url
-        assert "radius_km=20" in page.url
+        assert "latitude=" not in page.url
+        assert "longitude=" not in page.url
+        assert "radius_km=" not in page.url
+        assert "23.8" not in page.url
+        assert "90.4" not in page.url
         browser.close()
 
 
@@ -862,7 +864,7 @@ def test_finder_keeps_editable_address_input_when_maps_key_is_missing(live_serve
         expect(address).to_have_value("Synthetic address, Dhaka")
         expect(
             page.get_by_role("status").filter(
-                has_text="Map and address lookup are unavailable"
+                has_text="Address lookup is unavailable until Google Maps is configured"
             )
         ).to_be_visible()
         assert "Synthetic address" not in page.url
@@ -904,7 +906,7 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
         page.set_default_timeout(8_000)
         login(page, live_server, requester.email)
         page.goto(f"{live_server.url}{reverse('donors:search')}")
-        expect(page.locator(".app-topbar-label")).to_contain_text("Your account")
+        expect(page.locator(".app-topbar-title")).to_contain_text("Find Donors")
         expect(page.locator(".app-sidebar .app-nav-link.is-active")).to_have_text(
             "Find donors"
         )
@@ -949,6 +951,7 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
                   };
                   return {
                     resultsStage: rect(".donor-search__results-stage"),
+                    searchCard: rect(".donor-search__search-card"),
                     results: rect(".donor-search__results"),
                     mapColumn: rect(".donor-search__map-column"),
                     map: rect(".donor-search__map"),
@@ -963,21 +966,19 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
             assert map_metrics["map"]["width"] > 0, map_metrics
             assert map_metrics["documentWidth"] <= map_metrics["clientWidth"], map_metrics
             assert map_metrics["mapToggle"]["height"] >= 40, map_metrics
-            if width >= 992:
-                assert abs(map_metrics["results"]["y"] - map_metrics["mapColumn"]["y"]) < 1, map_metrics
-                assert map_metrics["results"]["right"] < map_metrics["mapColumn"]["x"], map_metrics
+            if width > 1080:
+                assert abs(map_metrics["searchCard"]["y"] - map_metrics["mapColumn"]["y"]) < 1, map_metrics
+                assert map_metrics["searchCard"]["right"] < map_metrics["mapColumn"]["x"], map_metrics
             else:
-                assert map_metrics["results"]["bottom"] <= map_metrics["mapColumn"]["y"], map_metrics
+                assert map_metrics["searchCard"]["bottom"] <= map_metrics["mapColumn"]["y"], map_metrics
+            assert map_metrics["mapColumn"]["bottom"] <= map_metrics["results"]["y"], map_metrics
             expect(page.get_by_role("button", name="Map view")).to_have_attribute(
                 "aria-pressed", "true"
             )
 
             page.get_by_role("button", name="List view").click()
             expect(page.locator("[data-results-panel='list']")).to_be_visible()
-            if width >= 992:
-                expect(page.locator("[data-results-panel='map']")).to_be_visible()
-            else:
-                expect(page.locator("[data-results-panel='map']")).to_be_hidden()
+            expect(page.locator("[data-results-panel='map']")).to_be_visible()
             metrics = page.evaluate(
                 """() => {
                   const rect = selector => {
@@ -991,7 +992,7 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
                     documentWidth: document.documentElement.scrollWidth,
                     bodyWidth: document.body.scrollWidth,
                     filters: rect(".donor-search__search-card"),
-                    searchPrimary: rect(".donor-search__submit-group .btn-brand"),
+                    searchPrimary: rect(".donor-search__submit-btn"),
                     resultsStage: rect(".donor-search__results-stage"),
                     toolbar: rect(".donor-search__results-toolbar"),
                     resultsPanel: rect("[data-results-panel='list']"),
@@ -1010,12 +1011,9 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
             assert metrics["searchPrimary"]["height"] >= 44, metrics
             assert metrics["sort"]["height"] >= 40, metrics
             assert metrics["resultsPanel"]["width"] > 0, metrics
-            if width >= 992:
-                assert metrics["mapPanel"]["width"] > 0, metrics
-            else:
-                assert metrics["mapPanel"]["width"] == 0, metrics
+            assert metrics["mapPanel"]["width"] > 0, metrics
             assert metrics["filters"]["width"] > 0, metrics
-            assert metrics["card"]["width"] >= min(300, width - 30), metrics
+            assert metrics["card"]["width"] >= min(300, width - 64), metrics
             assert metrics["contact"]["right"] <= metrics["card"]["right"] + 1, metrics
 
             if width >= 992:

@@ -150,7 +150,8 @@ class AuthenticatedDashboardTests(TestCase):
         self.assertEqual(response.context["recent_requests"][0].requester_id, self.user.pk)
         self.assertFalse(response.context["has_reviewed_area_filters"])
         self.assertContains(response, "Test District")
-        self.assertContains(response, "Area filters are not available yet")
+        self.assertNotContains(response, "Area filters are not available yet")
+        self.assertContains(response, 'id="app-profile-dropdown"')
 
     def test_requests_area_keeps_blood_and_contact_workflows_together(self):
         response = self.client.get(reverse("requests:list"))

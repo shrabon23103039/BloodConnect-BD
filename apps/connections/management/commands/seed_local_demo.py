@@ -253,6 +253,10 @@ def _seed_dhaka_chat_demo(*, division: Location, district: Location, password_ha
         password_hash=password_hash,
         now=now,
     )
+    if not donor_user.phone_verified_at:
+        donor_user.phone_e164 = "+8801700000901"
+        donor_user.phone_verified_at = now
+        donor_user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
     counts["users"]["created" if donor_created else "skipped"] += 1
 
     donor_profile = DonorProfile.objects.filter(user=donor_user).first()

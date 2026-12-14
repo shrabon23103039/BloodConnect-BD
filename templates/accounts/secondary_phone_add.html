@@ -22,7 +22,11 @@
         {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
         <div class="mb-3">
           {{ form.phone_e164.label_tag }}
-          {{ form.phone_e164 }}
+          <div class="bd-phone-input" data-bd-phone>
+            <span class="bd-phone-input__prefix" aria-hidden="true"><span class="bd-phone-input__flag">🇧🇩</span><span class="bd-phone-input__code">+880</span></span>
+            {{ form.phone_e164 }}
+          </div>
+          <p class="bd-phone-feedback" role="status" aria-live="polite" data-bd-phone-feedback hidden></p>
           {% if form.phone_e164.help_text %}<div class="form-text">{{ form.phone_e164.help_text }}</div>{% endif %}
           {% for error in form.phone_e164.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
         </div>

@@ -4,9 +4,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#9f1d20">
+  <meta name="theme-color" content="#C8101E">
   <meta name="description" content="Standalone location selection demonstration for BloodConnect BD.">
   <title>Location demo · BloodConnect BD</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'img/brand/favicon-32x32.png' %}">
+  <link rel="icon" type="image/png" sizes="16x16" href="{% static 'img/brand/favicon-16x16.png' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/site.css' %}">
   <link rel="stylesheet" href="{% static 'css/location_picker.css' %}">
@@ -17,8 +19,7 @@
     <nav class="navbar" aria-label="Demo navigation">
       <div class="container location-picker__nav">
         <a class="navbar-brand brand-mark" href="{% url 'home' %}">
-          <span class="brand-icon" aria-hidden="true">B</span>
-          <span>BloodConnect <span class="brand-country">BD</span></span>
+          <img src="{% static 'img/brand/bloodconnect-logo-horizontal.png' %}" alt="BloodConnect BD" class="brand-logo-horizontal" width="186" height="40">
         </a>
         <a class="btn btn-outline-brand btn-sm" href="{% url 'donors:search' %}">Back to donor search</a>
       </div>

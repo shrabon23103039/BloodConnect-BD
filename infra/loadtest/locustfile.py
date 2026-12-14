@@ -19,14 +19,6 @@ class BloodConnectGuestUser(HttpUser):
     def donor_search(self):
         self.client.get("/api/v1/donors/", name="api_donor_search")
 
-    @task(5)
-    def donor_geo_search(self):
-        self.client.get(
-            "/api/v1/donors/",
-            params={"latitude": "23.8041", "longitude": "90.3667", "radius_km": "10"},
-            name="api_donor_geo_search",
-        )
-
     @task(3)
     def blood_request_list(self):
         self.client.get("/api/v1/blood-requests/", name="api_blood_request_list")
@@ -53,15 +45,6 @@ class BloodConnectAuthenticatedUser(HttpUser):
         if not self.access_token:
             return {}
         return {"Authorization": f"Bearer {self.access_token}"}
-
-    @task(3)
-    def geo_search_authenticated(self):
-        self.client.get(
-            "/api/v1/donors/",
-            params={"latitude": "23.7985", "longitude": "90.3537", "radius_km": "10"},
-            headers=self._auth_headers(),
-            name="api_donor_geo_search_auth",
-        )
 
     @task(2)
     def blood_request_list_authenticated(self):

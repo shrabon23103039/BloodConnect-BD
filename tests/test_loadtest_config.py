@@ -15,7 +15,9 @@ class LoadTestConfigTests(SimpleTestCase):
         self.assertIn("/api/v1/donors/", source)
         self.assertIn("/api/v1/blood-requests/", source)
         self.assertIn("/api/v1/auth/token/", source)
-        self.assertIn("radius_km", source)
+        self.assertNotIn("latitude", source)
+        self.assertNotIn("longitude", source)
+        self.assertNotIn("radius_km", source)
 
     def test_local_benchmark_script_parses(self):
         bench_path = BASE_DIR / "scripts" / "run_local_benchmark.py"

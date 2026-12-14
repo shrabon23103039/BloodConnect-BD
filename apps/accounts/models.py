@@ -40,11 +40,7 @@ phone_e164_validator = RegexValidator(
 
 
 def validate_phone_e164(value):
-    """Validate E.164; enforce the mobile pattern for Bangladesh +8801 numbers.
-
-    Valid E.164 values outside the +8801 mobile namespace, including +880 fixed-line
-    numbers, remain accepted for compatibility.
-    """
+    """Validate E.164; apply Bangladesh mobile rules only to +8801 identities."""
     phone_e164_validator(value)
     if value.startswith("+8801") and not re.fullmatch(r"\+8801[3-9][0-9]{8}", value):
         raise ValidationError(
@@ -108,7 +104,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         self.email = UserManager.normalize_email_identifier(self.email)
         self.phone_e164 = UserManager.normalize_phone_identifier(self.phone_e164)
         self.display_name = self.display_name.strip()
-        if self.phone_e164:
+        update_fields = kwargs.get("update_fields")
+        if self.phone_e164 and (update_fields is None or "phone_e164" in update_fields):
             validate_phone_e164(self.phone_e164)
         return super().save(*args, **kwargs)
 

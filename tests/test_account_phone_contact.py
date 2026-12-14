@@ -91,6 +91,7 @@ class SecondaryPhoneContactTests(TestCase):
             ],
             [
                 PreferredContactMethod.IN_APP,
+                PreferredContactMethod.PHONE_AFTER_ACCEPT,
                 PreferredContactMethod.EMAIL_AFTER_ACCEPT,
             ],
         )
@@ -99,26 +100,26 @@ class SecondaryPhoneContactTests(TestCase):
             "phone_share_after_accept",
             privacy_response.context["form"].fields,
         )
-
-        self.client.post(
-            reverse("governance:privacy_settings"),
-            {"phone_share_after_accept": "on"},
+        self.assertFalse(
+            privacy_response.context["form"]["phone_share_after_accept"].value()
         )
+
+        privacy_url = reverse("governance:privacy_settings")
+        response = self.client.post(privacy_url, {"phone_share_after_accept": "on"})
+        self.assertRedirects(response, privacy_url)
         self.assertTrue(
             current_consent_state(self.user).get(
                 ConsentType.PHONE_SHARE_AFTER_ACCEPT,
                 False,
             )
         )
-        profile_response = self.client.get(self.profile_url)
-        self.assertIn(
-            "PHONE_AFTER_ACCEPT",
-            [
-                value
-                for value, label in profile_response.context["form"].fields[
-                    "preferred_contact_method"
-                ].choices
-            ],
+        response = self.client.post(privacy_url, {})
+        self.assertRedirects(response, privacy_url)
+        self.assertFalse(
+            current_consent_state(self.user).get(
+                ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+                False,
+            )
         )
 
     @override_settings(ALLOW_MOCK_VERIFICATION=True)

@@ -61,7 +61,9 @@ def test_chat_paginates_safely_sends_text_and_fits_mobile(live_server):
         display_name="Synthetic chat donor",
     )
     donor_user.account_status = AccountStatus.ACTIVE
-    donor_user.save(update_fields=["account_status", "updated_at"])
+    donor_user.phone_e164 = "+8801700000401"
+    donor_user.phone_verified_at = timezone.now()
+    donor_user.save(update_fields=["account_status", "phone_e164", "phone_verified_at", "updated_at"])
     donor = DonorProfile.objects.create(
         user=donor_user,
         blood_group=BloodGroup.O_POSITIVE,
@@ -122,9 +124,9 @@ def test_chat_paginates_safely_sends_text_and_fits_mobile(live_server):
         page.get_by_role("button", name="Sign in").click()
         inbox_url = f"{live_server.url}{reverse('connection_inbox')}"
         page.goto(inbox_url)
-        expect(page.get_by_role("heading", name="Chat inbox")).to_be_visible()
+        expect(page.get_by_role("heading", name="Chats")).to_be_visible()
         expect(page.get_by_text("Synthetic chat donor", exact=True)).to_be_visible()
-        expect(page.get_by_text("Synthetic message 21", exact=True)).to_be_visible()
+        expect(page.get_by_text("Latest: Synthetic message 21", exact=True)).to_be_visible()
 
         for width in (360, 390, 1366):
             page.set_viewport_size({"width": width, "height": 900})
@@ -220,7 +222,10 @@ def test_requester_and_donor_complete_contact_chat_and_notification_workflow(liv
             display_name=display_name,
         )
         user.account_status = AccountStatus.ACTIVE
-        user.save(update_fields=["account_status", "updated_at"])
+        suffix = f"{sum(ord(c) for c in email) % 10000:04d}"
+        user.phone_e164 = f"+880170000{suffix}"
+        user.phone_verified_at = timezone.now()
+        user.save(update_fields=["account_status", "phone_e164", "phone_verified_at", "updated_at"])
         return user
 
     requester = create_active_user(
@@ -413,7 +418,9 @@ def test_chat_polling_updates_without_duplicates_and_recovers_from_network_error
         display_name="Poll Donor",
     )
     donor_user.account_status = AccountStatus.ACTIVE
-    donor_user.save(update_fields=["account_status", "updated_at"])
+    donor_user.phone_e164 = "+8801700000402"
+    donor_user.phone_verified_at = timezone.now()
+    donor_user.save(update_fields=["account_status", "phone_e164", "phone_verified_at", "updated_at"])
 
     donor_profile = DonorProfile.objects.create(
         user=donor_user,

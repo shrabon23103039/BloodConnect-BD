@@ -148,11 +148,18 @@ def contact_request_action(request, contact_request_id, action):
     if action not in transitions:
         raise Http404
     contact_request = get_object_or_404(ContactRequest, pk=contact_request_id)
-    contact_request = transition_contact_request(
-        user=request.user,
-        contact_request_id=contact_request.pk,
-        target_status=transitions[action],
-    )
+    try:
+        contact_request = transition_contact_request(
+            user=request.user,
+            contact_request_id=contact_request.pk,
+            target_status=transitions[action],
+        )
+    except ValidationError as error:
+        message = error.messages[0] if getattr(error, "messages", None) else str(error)
+        messages.error(request, message)
+        if contact_request.recipient_id == request.user.pk:
+            return redirect("connections:outgoing_detail", contact_request_id=contact_request.pk)
+        return redirect("connections:incoming_detail", contact_request_id=contact_request.pk)
     if contact_request.status == ContactRequestStatus.EXPIRED:
         messages.info(request, "This contact request has expired.")
     else:
@@ -187,43 +194,12 @@ def accepted_connection_detail(request, connection_id):
     )
 
 
-@login_required
-def connection_conversation(request, connection_id):
-    _require_active_account(request.user)
-    try:
-        conversation = get_conversation_for_participant(
-            user=request.user,
-            connection_id=connection_id,
-        )
-    except (PermissionDenied, ValidationError) as error:
-        raise Http404 from error
-
-    connection = conversation.connection
-    blood_request = connection.contact_request.blood_request
-    can_send = (
-        connection.status == ConnectionStatus.ACTIVE
-        and blood_request.status == BloodRequestStatus.OPEN
-        and blood_request.expires_at > timezone.now()
-    )
-    return render(
-        request,
-        "connections/conversation.html",
-        {
-            "api_url": reverse("api_v1:connection_messages", args=[connection.pk]),
-            "can_send": can_send,
-            "connection": connection,
-        },
-    )
-
-
-@login_required
-def connection_inbox(request):
-    _require_active_account(request.user)
+def _build_inbox_conversations(user):
     latest_messages = Message.objects.filter(
         conversation_id=OuterRef("pk")
     ).order_by("-created_at", "-pk")
     conversations = list(
-        get_conversations_for_participant(user=request.user)
+        get_conversations_for_participant(user=user)
         .select_related(
             "connection__contact_request__recipient",
             "connection__contact_request__donor_profile__user",
@@ -241,7 +217,7 @@ def connection_inbox(request):
     if conversations:
         counts = (
             Notification.objects.filter(
-                recipient=request.user,
+                recipient=user,
                 notification_type=NotificationType.CONNECTION_MESSAGE,
                 channel=NotificationChannel.IN_APP,
                 resource_type="connection",
@@ -255,13 +231,82 @@ def connection_inbox(request):
             .values_list("resource_id", "unread_count")
         )
         unread_counts = dict(counts)
+
+    now = timezone.now()
     for conversation in conversations:
         conversation.unread_notification_count = unread_counts.get(
             conversation.connection_id, 0
         )
+        conn = conversation.connection
+        blood_req = conn.contact_request.blood_request
+        conversation.is_active_chat = (
+            conn.status == ConnectionStatus.ACTIVE
+            and blood_req.status == BloodRequestStatus.OPEN
+            and blood_req.expires_at > now
+        )
+    return conversations
+
+
+@login_required
+def connection_conversation(request, connection_id):
+    _require_active_account(request.user)
+    try:
+        conversation = get_conversation_for_participant(
+            user=request.user,
+            connection_id=connection_id,
+        )
+    except (PermissionDenied, ValidationError) as error:
+        raise Http404 from error
+
+    connection = conversation.connection
+    Notification.objects.filter(
+        recipient=request.user,
+        notification_type=NotificationType.CONNECTION_MESSAGE,
+        channel=NotificationChannel.IN_APP,
+        resource_type="connection",
+        resource_id=connection.pk,
+        read_at__isnull=True,
+    ).update(read_at=timezone.now())
+    blood_request = connection.contact_request.blood_request
+    can_send = (
+        connection.status == ConnectionStatus.ACTIVE
+        and blood_request.status == BloodRequestStatus.OPEN
+        and blood_request.expires_at > timezone.now()
+    )
+    contact_request = connection.contact_request
+    if contact_request.recipient_id == request.user.pk:
+        other_participant_name = (
+            contact_request.donor_profile.user.display_name
+            or "Conversation participant"
+        )
+    else:
+        other_participant_name = (
+            contact_request.recipient.display_name or "Conversation participant"
+        )
 
     return render(
         request,
+        "connections/conversation.html",
+        {
+            "api_url": reverse("api_v1:connection_messages", args=[connection.pk]),
+            "can_send": can_send,
+            "connection": connection,
+            "conversations": _build_inbox_conversations(request.user),
+            "active_connection_id": connection.pk,
+            "other_participant_name": other_participant_name,
+            "connection_status_label": (
+                "Active connection" if can_send else "Read-only connection"
+            ),
+        },
+    )
+
+
+@login_required
+def connection_inbox(request):
+    _require_active_account(request.user)
+    conversations = _build_inbox_conversations(request.user)
+    return render(
+        request,
         "connections/inbox.html",
-        {"conversations": conversations},
+        {"conversations": conversations, "active_connection_id": None},
     )

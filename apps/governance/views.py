@@ -16,8 +16,8 @@ from apps.governance.models import (
 
 SETTING_TYPES = {
     "donor_discovery": ConsentType.DONOR_DISCOVERY,
-    "phone_share_after_accept": ConsentType.PHONE_SHARE_AFTER_ACCEPT,
     "email_share_after_accept": ConsentType.EMAIL_SHARE_AFTER_ACCEPT,
+    "phone_share_after_accept": ConsentType.PHONE_SHARE_AFTER_ACCEPT,
     "optional_notifications": ConsentType.OPTIONAL_NOTIFICATIONS,
     "location_display": ConsentType.LOCATION_DISPLAY,
 }

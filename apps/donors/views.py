@@ -21,7 +21,10 @@ from apps.accounts.privacy import mask_phone_number
 from apps.accounts.throttling import limited_by_ip
 from apps.donors.forms import DonorProfileForm
 from apps.donors.models import AvailabilityStatus, DonorProfile
-from apps.donors.search_forms import DonorSearchForm
+from apps.donors.search_forms import (
+    DONOR_LOCATION_SEARCH_PARAMS,
+    DonorSearchForm,
+)
 from apps.donors.services import (
     deactivate_donor_profile,
     pause_donor_profile,
@@ -35,8 +38,16 @@ DONOR_SEARCH_PAGE_SIZE = 20
 @limited_by_ip(scope="donor-search", limit=30, window_seconds=60)
 def donor_search(request):
     form = DonorSearchForm(request.GET or None)
+    location_search_requested = any(
+        name in request.GET for name in DONOR_LOCATION_SEARCH_PARAMS
+    )
+    if location_search_requested:
+        form.add_error(
+            None,
+            "Nearby donor matching is unavailable. Search by an administrative area instead.",
+        )
     profiles = DonorProfile.objects.none()
-    if not form.is_bound or form.is_valid():
+    if not form.is_bound or (form.is_valid() and not location_search_requested):
         base_qs = DonorProfile.objects.filter(
             availability_status=AvailabilityStatus.AVAILABLE
         )
@@ -52,38 +63,33 @@ def donor_search(request):
         if availability:
             base_qs = base_qs.filter(availability_status=availability)
 
-        if filters.get("latitude") is not None:
-            profiles = base_qs.discoverable_near(
-                latitude=filters["latitude"],
-                longitude=filters["longitude"],
-                radius_km=filters["radius_km"],
+        profiles = (
+            base_qs.discoverable()
+            .select_related(
+                "division", "district", "upazila", "union",
+                "city_corporation", "city_zone", "ward",
             )
-        else:
-            profiles = (
-                base_qs.discoverable()
-                .select_related(
-                    "division", "district", "upazila", "union",
-                    "city_corporation", "city_zone", "ward",
-                )
-                .only(
-                    "id",
-                    "public_alias",
-                    "blood_group",
-                    "availability_status",
-                    "division__name_en",
-                    "district__name_en",
-                    "upazila__name_en",
-                    "union__name_en",
-                    "city_corporation__name_en",
-                    "city_zone__name_en",
-                    "ward__name_en",
-                )
-                .order_by("district__name_en", "public_alias", "id")
+            .only(
+                "id",
+                "public_alias",
+                "blood_group",
+                "availability_status",
+                "division__name_en",
+                "district__name_en",
+                "upazila__name_en",
+                "union__name_en",
+                "city_corporation__name_en",
+                "city_zone__name_en",
+                "ward__name_en",
             )
+            .order_by("district__name_en", "public_alias", "id")
+        )
     paginator = Paginator(profiles, DONOR_SEARCH_PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
+    for name in DONOR_LOCATION_SEARCH_PARAMS:
+        query_params.pop(name, None)
     return render(
         request,
         "donors/search.html",
@@ -91,7 +97,8 @@ def donor_search(request):
             "form": form,
             "page_obj": page_obj,
             "query_string": urlencode(query_params),
-            "invalid_filters": form.is_bound and not form.is_valid(),
+            "invalid_filters": form.is_bound
+            and (not form.is_valid() or location_search_requested),
             "google_maps_browser_api_key": getattr(
                 settings, "GOOGLE_MAPS_BROWSER_API_KEY", ""
             ),
@@ -174,10 +181,6 @@ def donor_profile_editor(request):
             "phone_challenge_pending": phone_challenge_pending,
             "secondary_phone_form": SecondaryPhoneForm() if can_add_secondary_phone else None,
             "secondary_phone_code_form": SecondaryPhoneCodeForm() if can_add_secondary_phone else None,
-            "phone_share_consent_active": current_consent_state(request.user).get(
-                ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-                False,
-            ) and phone_verified,
             "google_maps_browser_api_key": getattr(
                 settings, "GOOGLE_MAPS_BROWSER_API_KEY", ""
             ),

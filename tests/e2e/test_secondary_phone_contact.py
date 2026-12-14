@@ -58,9 +58,7 @@ def test_secondary_phone_verification_and_profile_contact_controls(live_server):
 
         phone_input = page.locator("[data-role='inline-phone-input']")
         expect(phone_input).to_be_visible()
-        phone_share_toggle = page.locator("input[name='phone_share_after_accept']")
-        expect(phone_share_toggle).to_be_disabled()
-        expect(phone_share_toggle).not_to_be_checked()
+        expect(page.get_by_text("You can create, pause, or deactivate your donor profile without phone verification.")).to_be_visible()
 
         # Enter phone and trigger inline OTP without navigating away.
         phone_input.fill("01700000092")
@@ -92,16 +90,14 @@ def test_secondary_phone_verification_and_profile_contact_controls(live_server):
         expect(page.locator("[data-role='phone-verified-badge']")).to_have_text("Verified")
         assert page.url.endswith(profile_url)
 
-        # Verification does not auto-grant consent, but enables the toggle.
-        expect(phone_share_toggle).to_be_enabled()
-        expect(phone_share_toggle).not_to_be_checked()
+        # Verification enables a separate, optional phone-sharing consent.
+        expect(page.get_by_text("Phone sharing requires a current grant in Privacy settings")).to_be_visible()
 
         page.reload()
         expect(page.locator("[data-role='phone-verified-panel']")).to_be_visible()
         expect(page.locator("[data-role='phone-verified-display']")).to_have_text("+880********92")
         expect(page.locator("[data-role='phone-verified-badge']")).to_have_text("Verified")
-        expect(phone_share_toggle).to_be_enabled()
-        expect(phone_share_toggle).not_to_be_checked()
+        expect(page.get_by_text("Phone sharing requires a current grant in Privacy settings")).to_be_visible()
 
         # Last donation date is visible without opening Additional details.
         date_input = page.locator("input[name='last_donation_date']")
@@ -120,15 +116,27 @@ def test_secondary_phone_verification_and_profile_contact_controls(live_server):
         page.get_by_role("button", name="Save donor profile").click()
         expect(page.locator(".profile-form-errors")).to_be_visible()
 
-        # Save profile with no donation history and explicit phone-sharing consent.
+        # Save profile with no donation history; saving does not grant phone-sharing consent.
         never_donated.check()
         expect(date_input).to_have_value("")
         page.locator("select[name='blood_group']").select_option(BloodGroup.O_POSITIVE)
-        phone_share_toggle.check()
         page.get_by_role("button", name="Save donor profile").click()
         expect(page.get_by_text("Your donor profile has been saved", exact=False)).to_be_visible()
 
+        privacy_url = reverse("governance:privacy_settings")
+        page.goto(f"{live_server.url}{privacy_url}")
+        phone_consent = page.locator("input[name='phone_share_after_accept']")
+        expect(phone_consent).to_be_visible()
+        expect(phone_consent).not_to_be_checked()
+        phone_consent.check()
+        page.get_by_role("button", name="Save privacy choices").click()
+        expect(page.locator("input[name='phone_share_after_accept']")).to_be_checked()
+        page.locator("input[name='phone_share_after_accept']").uncheck()
+        page.get_by_role("button", name="Save privacy choices").click()
+        expect(page.locator("input[name='phone_share_after_accept']")).not_to_be_checked()
+
         # Edit existing profile and save with a donation date.
+        page.goto(f"{live_server.url}{profile_url}")
         page.locator("input[name='public_alias']").fill("Updated Donor Name")
         page.locator("input[name='last_donation_date']").fill("2026-01-15")
         expect(page.locator("input[name='never_donated_before']")).not_to_be_checked()
@@ -149,5 +157,5 @@ def test_secondary_phone_verification_and_profile_contact_controls(live_server):
         assert not failed_requests, failed_requests
         browser.close()
     user.refresh_from_db()
-    assert current_consent_state(user).get(ConsentType.PHONE_SHARE_AFTER_ACCEPT, False)
+    assert user.phone_verified_at is not None
     cache.clear()

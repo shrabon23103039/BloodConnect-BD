@@ -47,14 +47,6 @@
       </div>
     </section>
 
-    {% if not has_reviewed_area_filters %}
-    <div class="dashboard-location-note" role="status">
-      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
-      <p><strong>Area filters are not available yet.</strong> You can still search for donors and create blood requests.</p>
-      <a href="{% url 'donors:search' %}">Find donors <span aria-hidden="true">→</span></a>
-    </div>
-    {% endif %}
-
     <section class="dashboard-summary" aria-label="Your activity summary">
       <a class="dashboard-stat-card dashboard-stat-card--requests" href="{% url 'requests:list' %}">
         <span class="dashboard-stat-icon" aria-hidden="true">

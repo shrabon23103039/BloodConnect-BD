@@ -4,11 +4,19 @@
 
   function initializeLocationPicker(root) {
     const find = (name) => root.querySelector(`[data-role="${name}"]`);
+    const findDonorMode = root.dataset.locationPickerMode === "find-donor";
+    const donorProfileMode = root.dataset.locationPickerMode === "donor-profile";
+    const requestLocationMode = root.dataset.locationPickerMode === "blood-request";
+    const placesOnlyMode = donorProfileMode || requestLocationMode;
     const mapElement = find("map");
     const mapDisclosure = find("map-disclosure");
     const mapFallback = find("map-fallback");
-    const providerStatus = find("provider-status");
-    const actionStatus = find("action-status");
+    const locationStatus = find("location-status");
+    const locationStatusTitle = find("location-status-title");
+    const locationStatusText = find("location-status-text");
+    const locationStatusIcon = find("location-status-icon");
+    const providerStatus = find("provider-status") || (findDonorMode && locationStatus ? "__provider__" : null);
+    const actionStatus = find("action-status") || (findDonorMode && locationStatus ? "__action__" : null);
     const searchMode = find("search-mode");
     const locationInput = find("location-input");
     const searchAddressButton = find("search-address");
@@ -28,13 +36,6 @@
     const confirmedCoordinates = find("confirmed-coordinates");
     const emptyState = find("empty-state");
     const apiKey = root.dataset.googleMapsApiKey;
-    const findDonorMode = root.dataset.locationPickerMode === "find-donor";
-    const donorProfileMode = root.dataset.locationPickerMode === "donor-profile";
-    const requestLocationMode = root.dataset.locationPickerMode === "blood-request";
-    const placesOnlyMode = donorProfileMode || requestLocationMode;
-    const searchLatitudeInput = findDonorMode ? root.querySelector('[name="latitude"]') : null;
-    const searchLongitudeInput = findDonorMode ? root.querySelector('[name="longitude"]') : null;
-    const searchRadiusInput = findDonorMode ? root.querySelector('[name="radius_km"]') : null;
     const donationAreaLabelInput = root.querySelector('[name="donation_area_label"]');
     const donationAreaLatitudeInput = root.querySelector('[name="donation_area_latitude"]');
     const donationAreaLongitudeInput = root.querySelector('[name="donation_area_longitude"]');
@@ -62,6 +63,9 @@
     let addressSearchVersion = 0;
     let mapsAvailable = false;
     let googleScriptStarted = false;
+    let providerState = "loading";
+    let providerErrorMessage = "";
+    let providerTimeoutId = null;
     let autocompleteSuggestionClass = null;
     let autocompleteSessionTokenClass = null;
     let autocompleteSessionToken = null;
@@ -71,7 +75,121 @@
     let suggestions = [];
     let activeSuggestionIndex = -1;
 
+    const renderLocationStatus = (state, title, text) => {
+      if (!locationStatus) return;
+      locationStatus.dataset.statusState = state;
+      if (locationStatusTitle) locationStatusTitle.textContent = title;
+      if (locationStatusText) locationStatusText.textContent = text;
+      if (locationStatusIcon) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        const addPath = (d) => {
+          const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          p.setAttribute("d", d);
+          svg.appendChild(p);
+        };
+        if (state === "success") {
+          addPath("M20 6 9 17l-5-5");
+        } else if (state === "error") {
+          addPath("M12 9v4m0 4h.01M10.3 3.9 1.8 18.5a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z");
+        } else if (state === "loading") {
+          addPath("M12 2v4m0 12v4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8M2 12h4m12 0h4M4.9 19.1l2.8-2.8m8.6-8.6 2.8-2.8");
+        } else {
+          addPath("M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z");
+          const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+          c.setAttribute("cx", "12");
+          c.setAttribute("cy", "10");
+          c.setAttribute("r", "2.2");
+          svg.appendChild(c);
+        }
+        while (locationStatusIcon.firstChild) locationStatusIcon.removeChild(locationStatusIcon.firstChild);
+        locationStatusIcon.appendChild(svg);
+      }
+    };
+
     const setStatus = (element, message, kind) => {
+      if (findDonorMode && locationStatus) {
+        if (element === providerStatus) {
+          if (kind === "success") {
+            providerState = "ready";
+            providerErrorMessage = "";
+            const current = locationStatus.dataset.statusState;
+            if (current === "success" || current === "candidate") return;
+            renderLocationStatus(
+              "ready",
+              "Map and address search ready",
+              "Search for an area or use your current location.",
+            );
+            return;
+          }
+          if (kind === "danger" || kind === "warning") {
+            providerState = "error";
+            providerErrorMessage = message;
+            renderLocationStatus("error", "Map and address lookup unavailable", message);
+            return;
+          }
+          if (kind === null) {
+            providerState = "loading";
+            renderLocationStatus("loading", "Loading map and address search…", message);
+            return;
+          }
+        }
+        if (kind === "danger" || kind === "warning") {
+          if (candidate && (message.includes("confirm") || message.includes("Device location selected"))) {
+            renderLocationStatus("candidate", "Location selected", message);
+          } else {
+            renderLocationStatus("error", "Location update needed", message);
+          }
+          return;
+        }
+        if (kind === null) {
+          if (
+            message === "Selection cleared from this page."
+            || message === "Address changed. Search it or choose a suggestion to move the pin."
+          ) {
+            if (providerState === "error") {
+              renderLocationStatus(
+                "error",
+                "Map and address lookup unavailable",
+                providerErrorMessage || message,
+              );
+            } else {
+              renderLocationStatus(
+                "ready",
+                "Map and address search ready",
+                message === "Selection cleared from this page."
+                  ? "Selection cleared. Search for an area or use your current location."
+                  : message,
+              );
+            }
+            return;
+          }
+          if (
+            message.startsWith("Loading")
+            || message.startsWith("Requesting")
+            || message.startsWith("Searching")
+          ) {
+            renderLocationStatus("loading", "Updating location…", message);
+            return;
+          }
+          renderLocationStatus("candidate", "Location selected", message);
+          return;
+        }
+        if (kind === "info") {
+          renderLocationStatus("candidate", "Location selected", message);
+          return;
+        }
+        if (kind === "success") {
+          const selectedLabel = (locationInput?.value || confirmedAddress?.textContent || "").trim();
+          const detail = selectedLabel
+            ? `${selectedLabel} — Nearby matching is unavailable. Use administrative area filters to search.`
+            : "Nearby matching is unavailable. Use administrative area filters to search.";
+          renderLocationStatus("success", "Location confirmed for preview", detail);
+          return;
+        }
+        renderLocationStatus("ready", "Map and address search ready", message);
+        return;
+      }
       if (!element) return;
       element.textContent = message;
       element.classList.remove("alert", "alert-danger", "alert-warning", "alert-success", "alert-info");
@@ -333,14 +451,6 @@
       if (confirmButton) confirmButton.disabled = false;
       if (latitudeInput) latitudeInput.value = String(point.lat);
       if (longitudeInput) longitudeInput.value = String(point.lng);
-      if (findDonorMode) {
-        if (searchLatitudeInput) searchLatitudeInput.value = formatCoordinate(point.lat);
-        if (searchLongitudeInput) searchLongitudeInput.value = formatCoordinate(point.lng);
-        if (searchRadiusInput && !searchRadiusInput.value) {
-          searchRadiusInput.value = "10";
-          root.dispatchEvent(new CustomEvent("bloodconnect:radius-defaulted", {detail: "10"}));
-        }
-      }
       if (map && marker) {
         marker.setPosition(point);
         marker.setMap(map);
@@ -517,24 +627,14 @@
       }
       if (confirmedPanel) confirmedPanel.hidden = false;
       const mode = root.dataset.locationPickerMode;
-      if (findDonorMode) {
-        if (searchLatitudeInput) searchLatitudeInput.value = formatCoordinate(selection.point.lat);
-        if (searchLongitudeInput) searchLongitudeInput.value = formatCoordinate(selection.point.lng);
-        if (searchRadiusInput && !searchRadiusInput.value) {
-          searchRadiusInput.value = "10";
-          root.dispatchEvent(new CustomEvent("bloodconnect:radius-defaulted", {detail: "10"}));
-        }
-      }
       setStatus(
         actionStatus,
         mode === "find-donor"
-          ? addressAvailable
-            ? "Location confirmed. Click Search donors to filter eligible donors within the selected radius."
-            : "Pin confirmed. Click Search donors to filter eligible donors within the selected radius."
+          ? "This location is a preview only. Nearby matching is unavailable; use administrative area filters to search."
           : addressAvailable
             ? "Location confirmed in this page only. It has not been independently verified or saved."
             : "Location confirmed in this page only; its address is unavailable. It has not been independently verified or saved.",
-        addressAvailable ? "success" : "warning",
+        addressAvailable || mode === "find-donor" ? "success" : "warning",
       );
     };
 
@@ -726,9 +826,6 @@
       if (confirmButton) confirmButton.disabled = true;
       if (latitudeInput) latitudeInput.value = "";
       if (longitudeInput) longitudeInput.value = "";
-      if (searchLatitudeInput) searchLatitudeInput.value = "";
-      if (searchLongitudeInput) searchLongitudeInput.value = "";
-      if (searchRadiusInput) searchRadiusInput.value = "";
       if (findDonorMode) {
         root.querySelectorAll("[data-radius]").forEach((btn) => btn.setAttribute("aria-pressed", "false"));
       }
@@ -836,7 +933,15 @@
       createAutocomplete(hospitalAutocompleteHost, true);
     }
 
+    const clearProviderTimeout = () => {
+      if (providerTimeoutId !== null) {
+        window.clearTimeout(providerTimeoutId);
+        providerTimeoutId = null;
+      }
+    };
+
     const initializeGoogleMaps = async () => {
+      clearProviderTimeout();
       try {
         const mapsLibrary = await google.maps.importLibrary("maps");
         const Map = mapsLibrary.Map;
@@ -1013,8 +1118,24 @@
       if (googleScriptStarted) return;
       googleScriptStarted = true;
       setStatus(providerStatus, "Loading Google Maps and Places…", null);
+      providerTimeoutId = window.setTimeout(() => {
+        providerTimeoutId = null;
+        if (providerState !== "loading") return;
+        mapsAvailable = false;
+        if (mapFallback) mapFallback.hidden = false;
+        setStatus(
+          providerStatus,
+          requestLocationMode
+            ? "Google Maps timed out. Request-area selection is unavailable."
+            : donorProfileMode
+              ? "Map search timed out. You can continue without selecting a donation area."
+              : "Map and address lookup timed out. Browser location and administrative search remain available.",
+          "warning",
+        );
+      }, 12000);
       window.initBloodConnectLocationPicker = initializeGoogleMaps;
       window.gm_authFailure = () => {
+        clearProviderTimeout();
         mapsAvailable = false;
         if (mapFallback) mapFallback.hidden = false;
         setStatus(
@@ -1036,6 +1157,7 @@
       script.src = url.toString();
       script.async = true;
       script.onerror = () => {
+        clearProviderTimeout();
         if (mapFallback) mapFallback.hidden = false;
         setStatus(
           providerStatus,

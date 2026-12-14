@@ -10,237 +10,328 @@
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14.5 5-7 7 7 7M8 12h12"/></svg>
         Back to Find Donors
       </a>
-      <div class="profile-header__title-row">
-        <h1>{% if profile %}Edit Donor Profile{% else %}Create Donor Profile{% endif %}</h1>
-        {% if profile %}<span class="profile-saved-state">{{ profile.get_profile_status_display }} · {% if profile_is_discoverable %}Listed in search{% else %}Not listed in search{% endif %}</span>{% endif %}
+      <div class="profile-header__row">
+        <div class="profile-header__identity">
+          <span class="profile-header__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.4-4 2.7-6 6.5-6 2.2 0 3.9.7 5 2M18 13v6m-3-3h6"/></svg>
+          </span>
+          <div>
+            <div class="profile-header__title-row">
+              <h1>{% if profile %}Edit Donor Profile{% else %}Create Donor Profile{% endif %}</h1>
+              {% if profile %}<span class="profile-saved-state">{{ profile.get_profile_status_display }} · {% if profile_is_discoverable %}Listed in search{% else %}Not listed in search{% endif %}</span>{% endif %}
+            </div>
+            <p class="profile-header__subtitle">Add your donor details so others can find you. Contact details stay private until you accept a request.</p>
+          </div>
+        </div>
+        <ol class="profile-stepper" aria-label="Profile setup steps">
+          <li class="is-active"><span class="profile-stepper__num">1</span><span>Basic Info</span></li>
+          <li><span class="profile-stepper__num">2</span><span>Additional</span></li>
+          <li><span class="profile-stepper__num">3</span><span>Review</span></li>
+        </ol>
       </div>
-      <p class="profile-header__subtitle">Contact details stay private until you accept a request.</p>
     </header>
 
     {% if messages %}<div class="profile-messages">{% for message in messages %}<div class="alert alert-success" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}
 
-    <div class="profile-form-shell">
-      <form id="profile-edit-form" method="post" class="profile-form profile-form-card" novalidate
-            data-location-picker
-            data-location-picker-mode="donor-profile"
-            data-google-maps-api-key="{{ google_maps_browser_api_key }}">
-        {% csrf_token %}
-        {% if form.errors %}
-        <div class="alert alert-danger profile-form-errors" role="alert" aria-labelledby="profile-error-heading">
-          <h2 id="profile-error-heading">Please review these profile details</h2>
-          <ul>
-            {% for field in form.visible_fields %}
-              {% for error in field.errors %}<li><a href="#{{ field.id_for_label }}">{{ field.label }}: {{ error }}</a></li>{% endfor %}
-            {% endfor %}
-            {% if form.donation_area_label.errors or form.donation_area_latitude.errors or form.donation_area_longitude.errors or form.google_place_id.errors or form.location_source.errors or form.location_confirmed.errors %}
-              <li><a href="#donor-area-search">Donation area: Please review the selected area and its confirmation.</a></li>
+    <div class="profile-workspace-grid">
+      <div class="profile-form-shell">
+        <form id="profile-edit-form" method="post" class="profile-form profile-form-card" novalidate
+              data-location-picker
+              data-location-picker-mode="donor-profile"
+              data-google-maps-api-key="{{ google_maps_browser_api_key }}">
+          {% csrf_token %}
+
+          <div class="profile-section-heading">
+            <span class="profile-section-heading__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M5 20c.6-4 3.2-6 7-6s6.4 2 7 6"/></svg>
+            </span>
+            <div>
+              <h2>Basic Information</h2>
+              <p>Your public donor details.</p>
+            </div>
+          </div>
+
+          {% if form.errors %}
+          <div class="alert alert-danger profile-form-errors" role="alert" aria-labelledby="profile-error-heading">
+            <h2 id="profile-error-heading">Please review these profile details</h2>
+            <ul>
+              {% for field in form.visible_fields %}
+                {% for error in field.errors %}<li><a href="#{{ field.id_for_label }}">{{ field.label }}: {{ error }}</a></li>{% endfor %}
+              {% endfor %}
+              {% if form.donation_area_label.errors or form.donation_area_latitude.errors or form.donation_area_longitude.errors or form.google_place_id.errors or form.location_source.errors or form.location_confirmed.errors %}
+                <li><a href="#donor-area-search">Donation area: Please review the selected area and its confirmation.</a></li>
+              {% endif %}
+              {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+
+          {# 1. Full / public profile name & 2. Contact phone number #}
+          <div class="profile-top-grid">
+            <div class="profile-field">
+              <label for="{{ form.public_alias.id_for_label }}">Full or public profile name</label>
+              {{ form.public_alias }}
+              <p class="profile-field-help">Shown in donor search.</p>
+              {% for error in form.public_alias.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+            </div>
+
+            <div class="profile-phone-block"
+                 data-inline-phone
+                 data-phone-add-url="{% url 'accounts:phone_add' %}"
+                 data-phone-verify-url="{% url 'accounts:phone_verify' %}">
+              <label for="inline-phone-input">Contact phone number</label>
+
+              <div class="profile-phone-verified" data-role="phone-verified-panel" {% if not phone_verified %}hidden{% endif %}>
+                <span class="profile-phone-number" data-role="phone-verified-display">{{ phone_display }}</span>
+                <span class="profile-verified-badge" data-role="phone-verified-badge">Verified</span>
+              </div>
+
+              {% if can_add_secondary_phone %}
+              <div class="profile-phone-entry" data-role="phone-entry-panel" {% if phone_verified %}hidden{% endif %}>
+                <div class="profile-phone-input-row">
+                  <div class="bd-phone-input" data-bd-phone style="flex:1 1 auto;min-width:0;">
+                    <span class="bd-phone-input__prefix" aria-hidden="true"><span class="bd-phone-input__flag">🇧🇩</span><span class="bd-phone-input__code">+880</span></span>
+                    <input id="inline-phone-input"
+                           name="phone_e164"
+                           type="tel"
+                           inputmode="tel"
+                           autocomplete="tel"
+                           class="form-control"
+                           placeholder="01XXXXXXXXX"
+                           aria-describedby="inline-phone-help inline-phone-error"
+                           data-role="inline-phone-input">
+                  </div>
+                  <button type="button" class="btn btn-outline-brand profile-phone-btn" data-role="send-phone-code">Verify phone</button>
+                </div>
+                <p class="bd-phone-feedback" role="status" aria-live="polite" data-bd-phone-feedback hidden></p>
+                <p id="inline-phone-error" class="profile-field-error" role="alert" data-role="phone-error" hidden></p>
+
+                <div class="profile-phone-otp" data-role="phone-otp-panel" {% if not phone_challenge_pending %}hidden{% endif %}>
+                  <p class="profile-phone-otp__prompt">Enter the 6-digit code sent to <strong data-role="phone-otp-target">{{ phone_display }}</strong>.</p>
+                  <div class="profile-phone-input-row">
+                    <input id="inline-phone-code"
+                           name="code"
+                           type="text"
+                           inputmode="numeric"
+                           autocomplete="one-time-code"
+                           maxlength="6"
+                           pattern="[0-9]{6}"
+                           class="form-control"
+                           placeholder="6-digit code"
+                           aria-label="Phone verification code"
+                           aria-describedby="inline-phone-otp-error"
+                           data-one-time-code
+                           data-role="inline-phone-code">
+                    <button type="button" class="btn btn-brand profile-phone-btn" data-role="verify-phone-code">Verify code</button>
+                  </div>
+                  <div class="profile-phone-otp__actions">
+                    <button type="button" class="btn btn-link btn-sm p-0" data-role="resend-phone-code">Resend code</button>
+                    <button type="button" class="btn btn-link btn-sm p-0" data-role="change-phone-number">Change number</button>
+                  </div>
+                  <p id="inline-phone-otp-error" class="profile-field-error" role="alert" data-role="phone-otp-error" hidden></p>
+                </div>
+                <p class="profile-field-help" role="status" aria-live="polite" data-role="phone-status"></p>
+                <noscript><p class="profile-field-help"><a href="{% url 'accounts:phone_add' %}">Add and verify phone number</a></p></noscript>
+              </div>
+              {% elif not phone_verified %}
+              <p class="profile-field-help">Phone verification is unavailable for this account.</p>
+              {% endif %}
+
+              <p id="inline-phone-help" class="profile-field-help">Private — never shown in public donor search.</p>
+            </div>
+          </div>
+
+          {# 3. Blood group & 4. Availability #}
+          <div class="profile-fields-grid">
+            {% include "donors/_profile_field.html" with field=form.blood_group %}
+            {% if 'availability_status' in form.fields %}
+              {% include "donors/_profile_field.html" with field=form.availability_status %}
             {% endif %}
-            {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
-          </ul>
-        </div>
-        {% endif %}
-
-        {# 1. Full / public profile name #}
-        <div class="profile-field">
-          <label for="{{ form.public_alias.id_for_label }}">Full or public profile name</label>
-          {{ form.public_alias }}
-          <p class="profile-field-help">Shown in donor search.</p>
-          {% for error in form.public_alias.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-        </div>
-
-        {# 2. Contact phone number (inline entry + OTP verification) #}
-        <div class="profile-phone-block"
-             data-inline-phone
-             data-phone-add-url="{% url 'accounts:phone_add' %}"
-             data-phone-verify-url="{% url 'accounts:phone_verify' %}">
-          <label for="inline-phone-input">Contact phone number</label>
-
-          <div class="profile-phone-verified" data-role="phone-verified-panel" {% if not phone_verified %}hidden{% endif %}>
-            <span class="profile-phone-number" data-role="phone-verified-display">{{ phone_display }}</span>
-            <span class="profile-verified-badge" data-role="phone-verified-badge">Verified</span>
           </div>
 
-          {% if can_add_secondary_phone %}
-          <div class="profile-phone-entry" data-role="phone-entry-panel" {% if phone_verified %}hidden{% endif %}>
-            <div class="profile-phone-input-row">
-              <input id="inline-phone-input"
-                     name="phone_e164"
-                     type="tel"
-                     inputmode="tel"
-                     autocomplete="tel"
-                     class="form-control"
-                     placeholder="+8801XXXXXXXXX or 01XXXXXXXXX"
-                     aria-describedby="inline-phone-help inline-phone-error"
-                     data-role="inline-phone-input">
-              <button type="button" class="btn btn-outline-brand profile-phone-btn" data-role="send-phone-code">Verify phone</button>
+          {% if 'visibility_enabled' in form.fields %}
+          <div class="profile-field--checkbox profile-visibility-banner">
+            <input class="form-check-input profile-toggle-input" type="checkbox" name="{{ form.visibility_enabled.html_name }}" id="{{ form.visibility_enabled.id_for_label }}" aria-describedby="profile-visibility-help{% if form.visibility_enabled.errors %} profile-visibility-errors{% endif %}"{% if form.visibility_enabled.errors %} aria-invalid="true"{% endif %}{% if form.visibility_enabled.value %} checked{% endif %}>
+            <div>
+              <label for="{{ form.visibility_enabled.id_for_label }}">Show in search</label>
+              <p class="profile-field-help" id="profile-visibility-help">Self-reported. Listing requires Available status and Show in search.</p>
             </div>
-            <p id="inline-phone-error" class="profile-field-error" role="alert" data-role="phone-error" hidden></p>
-
-            <div class="profile-phone-otp" data-role="phone-otp-panel" {% if not phone_challenge_pending %}hidden{% endif %}>
-              <p class="profile-phone-otp__prompt">Enter the 6-digit code sent to <strong data-role="phone-otp-target">{{ phone_display }}</strong>.</p>
-              <div class="profile-phone-input-row">
-                <input id="inline-phone-code"
-                       name="code"
-                       type="text"
-                       inputmode="numeric"
-                       autocomplete="one-time-code"
-                       maxlength="6"
-                       pattern="[0-9]{6}"
-                       class="form-control"
-                       placeholder="6-digit code"
-                       aria-label="Phone verification code"
-                       aria-describedby="inline-phone-otp-error"
-                       data-one-time-code
-                       data-role="inline-phone-code">
-                <button type="button" class="btn btn-brand profile-phone-btn" data-role="verify-phone-code">Verify code</button>
-              </div>
-              <div class="profile-phone-otp__actions">
-                <button type="button" class="btn btn-link btn-sm p-0" data-role="resend-phone-code">Resend code</button>
-                <button type="button" class="btn btn-link btn-sm p-0" data-role="change-phone-number">Change number</button>
-              </div>
-              <p id="inline-phone-otp-error" class="profile-field-error" role="alert" data-role="phone-otp-error" hidden></p>
-            </div>
-            <p class="profile-field-help" role="status" aria-live="polite" data-role="phone-status"></p>
-            <noscript><p class="profile-field-help"><a href="{% url 'accounts:phone_add' %}">Add and verify phone number</a></p></noscript>
+            {% if form.visibility_enabled.errors %}<div id="profile-visibility-errors" class="profile-field-errors">{% for error in form.visibility_enabled.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}</div>{% endif %}
           </div>
-          {% elif not phone_verified %}
-          <p class="profile-field-help">Phone verification is unavailable for this account.</p>
           {% endif %}
 
-          <p id="inline-phone-help" class="profile-field-help">Private — never shown in public donor search.</p>
-        </div>
-
-        {# 3. Blood group & 4. Availability #}
-        <div class="profile-fields-grid">
-          {% include "donors/_profile_field.html" with field=form.blood_group %}
-          {% if 'availability_status' in form.fields %}
-            {% include "donors/_profile_field.html" with field=form.availability_status %}
-          {% endif %}
-        </div>
-
-        {% if 'visibility_enabled' in form.fields %}
-        <div class="profile-field--checkbox">
-          <input class="form-check-input" type="checkbox" name="{{ form.visibility_enabled.html_name }}" id="{{ form.visibility_enabled.id_for_label }}" aria-describedby="profile-visibility-help{% if form.visibility_enabled.errors %} profile-visibility-errors{% endif %}"{% if form.visibility_enabled.errors %} aria-invalid="true"{% endif %}{% if form.visibility_enabled.value %} checked{% endif %}>
-          <label for="{{ form.visibility_enabled.id_for_label }}">Show in search</label>
-          <p class="profile-field-help" id="profile-visibility-help">Self-reported. Listing requires Available status and Show in search.</p>
-          {% if form.visibility_enabled.errors %}<div id="profile-visibility-errors" class="profile-field-errors">{% for error in form.visibility_enabled.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}</div>{% endif %}
-        </div>
-        {% endif %}
-
-        {# 5. Donation area #}
-        {{ form.donation_area_label }}{{ form.donation_area_latitude }}{{ form.donation_area_longitude }}{{ form.google_place_id }}{{ form.location_source }}<input type="hidden" name="{{ form.location_confirmed.html_name }}" id="{{ form.location_confirmed.id_for_label }}" value="{% if form.location_confirmed.value == True or form.location_confirmed.value == 'true' or form.location_confirmed.value == 'True' or form.location_confirmed.value == 'on' %}true{% else %}false{% endif %}">
-        <div class="profile-location-field">
-          <label class="form-label" for="donor-area-search">Donation area</label>
-          <div class="profile-area-search-row">
-            <div class="profile-area-search-field">
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/></svg>
-              <input id="donor-area-search" class="form-control" type="search" placeholder="Search general area or landmark" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="donor-area-suggestions" aria-describedby="donor-area-help donor-area-errors"{% if form.donation_area_label.errors or form.donation_area_latitude.errors or form.donation_area_longitude.errors or form.google_place_id.errors or form.location_source.errors or form.location_confirmed.errors %} aria-invalid="true"{% endif %} data-role="location-input">
-              <ul id="donor-area-suggestions" class="location-picker__suggestions" role="listbox" aria-label="Donation area suggestions" data-role="place-suggestions" hidden></ul>
-            </div>
-            <button class="btn btn-outline-brand profile-area-search-button" type="button" data-role="search-address" aria-label="Search donation area"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg><span>Search</span></button>
-          </div>
-          <p id="donor-area-help" class="profile-field-help">General area only — no home address or GPS required.</p>
-
-          <section class="location-picker__confirmed profile-area-confirmed" aria-label="Selected donation area" data-role="confirmed-location" {% if not form.location_confirmed.value %}hidden{% endif %}>
-            <span class="profile-area-confirmed__label">Selected area:</span>
-            <strong data-role="confirmed-address">{{ form.donation_area_label.value|default_if_none:"" }}</strong>
-          </section>
-
-          <div class="location-picker__actions profile-area-actions">
-            <button class="btn btn-brand" type="button" disabled data-role="confirm-location">Confirm donation area</button>
-            <button class="btn btn-outline-secondary" type="button" data-role="clear-location">Clear area</button>
-          </div>
-          <p class="location-picker__status profile-area-status" role="status" aria-live="polite" data-role="action-status"></p>
-
-          <div id="donor-area-errors" class="profile-location-errors"{% if not form.donation_area_label.errors and not form.donation_area_latitude.errors and not form.donation_area_longitude.errors and not form.google_place_id.errors and not form.location_source.errors and not form.location_confirmed.errors %} hidden{% endif %}>
-            {% for error in form.donation_area_label.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-            {% for error in form.donation_area_latitude.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-            {% for error in form.donation_area_longitude.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-            {% for error in form.google_place_id.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-            {% for error in form.location_source.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-            {% for error in form.location_confirmed.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-          </div>
-
-          <details class="profile-map-disclosure" data-role="map-disclosure">
-            <summary>Choose on map</summary>
-            <div class="profile-area-picker" aria-label="Donation area picker">
-              <p class="profile-area-provider" role="status" aria-live="polite" data-role="provider-status">{% if google_maps_browser_api_key %}Loading map search…{% else %}Map search is unavailable right now. You can continue without selecting a donation area.{% endif %}</p>
-              <div class="profile-area-map location-picker__map" role="region" aria-label="Donation area map" aria-describedby="donor-area-map-help donor-area-errors" data-role="map">
-                <p class="location-picker__map-fallback" data-role="map-fallback">Map preview is unavailable.</p>
+          {# 5. Donation area #}
+          {{ form.donation_area_label }}{{ form.donation_area_latitude }}{{ form.donation_area_longitude }}{{ form.google_place_id }}{{ form.location_source }}<input type="hidden" name="{{ form.location_confirmed.html_name }}" id="{{ form.location_confirmed.id_for_label }}" value="{% if form.location_confirmed.value == True or form.location_confirmed.value == 'true' or form.location_confirmed.value == 'True' or form.location_confirmed.value == 'on' %}true{% else %}false{% endif %}">
+          <div class="profile-location-field">
+            <div class="profile-location-heading">
+              <span class="profile-section-heading__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/></svg>
+              </span>
+              <div>
+                <label class="form-label mb-0" for="donor-area-search">Donation area</label>
+                <p id="donor-area-help" class="profile-field-help">General area only — no home address or GPS required.</p>
               </div>
-              <p id="donor-area-map-help" class="form-text">Adjust the pin if needed, then confirm your general area.</p>
-              <p class="profile-area-empty" data-role="empty-state" {% if form.location_confirmed.value %}hidden{% endif %}>No donation area selected.</p>
             </div>
-          </details>
-        </div>
+            <div class="profile-area-search-row">
+              <div class="profile-area-search-field">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/></svg>
+                <input id="donor-area-search" class="form-control" type="search" placeholder="Search general area or landmark" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="donor-area-suggestions" aria-describedby="donor-area-help donor-area-errors"{% if form.donation_area_label.errors or form.donation_area_latitude.errors or form.donation_area_longitude.errors or form.google_place_id.errors or form.location_source.errors or form.location_confirmed.errors %} aria-invalid="true"{% endif %} data-role="location-input">
+                <ul id="donor-area-suggestions" class="location-picker__suggestions" role="listbox" aria-label="Donation area suggestions" data-role="place-suggestions" hidden></ul>
+              </div>
+              <button class="btn btn-outline-brand profile-area-search-button" type="button" data-role="search-address" aria-label="Search donation area"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4 4"/></svg><span>Search</span></button>
+            </div>
 
-        {# Last blood donation date (visible, optional) #}
-        <div class="profile-field profile-donation-date-block">
-          <label for="{{ form.last_donation_date.id_for_label }}">Last blood donation date (optional)</label>
-          <div class="profile-donation-date-row">
-            {{ form.last_donation_date }}
-            <label class="profile-never-donated" for="{{ form.never_donated_before.id_for_label }}">
-              <input class="form-check-input" type="checkbox" name="{{ form.never_donated_before.html_name }}" id="{{ form.never_donated_before.id_for_label }}" value="on"{% if form.never_donated_before.value %} checked{% endif %} data-role="never-donated-checkbox">
-              <span>I haven’t donated before</span>
-            </label>
-          </div>
-          <p class="profile-field-help">Self-reported; not a medical eligibility assessment and not shown in donor search.</p>
-          {% for error in form.last_donation_date.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
-        </div>
+            <section class="location-picker__confirmed profile-area-confirmed" aria-label="Selected donation area" data-role="confirmed-location" {% if not form.location_confirmed.value %}hidden{% endif %}>
+              <span class="profile-area-confirmed__label">Selected area:</span>
+              <strong data-role="confirmed-address">{{ form.donation_area_label.value|default_if_none:"" }}</strong>
+            </section>
 
-        {# Simplified contact preference #}
-        <div class="profile-contact-block" id="profile-contact-help">
-          <p class="profile-field-help profile-contact-default">In-app chat is the default contact method for accepted requests.</p>
-          <div class="profile-field profile-field--checkbox">
-            <input class="form-check-input" type="checkbox" name="{{ form.phone_share_after_accept.html_name }}" id="{{ form.phone_share_after_accept.id_for_label }}" value="on"{% if form.phone_share_after_accept.value %} checked{% endif %}{% if not phone_verified %} disabled{% endif %} aria-describedby="{{ form.phone_share_after_accept.id_for_label }}-help{% if form.phone_share_after_accept.errors %} {{ form.phone_share_after_accept.id_for_label }}-errors{% endif %}"{% if form.phone_share_after_accept.errors %} aria-invalid="true"{% endif %}>
-            <label for="{{ form.phone_share_after_accept.id_for_label }}">{{ form.phone_share_after_accept.label }}</label>
-            <p class="profile-field-help" id="{{ form.phone_share_after_accept.id_for_label }}-help" data-role="phone-share-help">{% if phone_verified %}Optional. Shared only after you accept a request.{% else %}Verify your phone number above to enable phone sharing.{% endif %}</p>
-            {% if form.phone_share_after_accept.errors %}<div id="{{ form.phone_share_after_accept.id_for_label }}-errors" class="profile-field-errors">{% for error in form.phone_share_after_accept.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}</div>{% endif %}
-          </div>
-        </div>
+            <div class="location-picker__actions profile-area-actions">
+              <button class="btn btn-brand" type="button" disabled data-role="confirm-location">Confirm donation area</button>
+              <button class="btn btn-outline-secondary" type="button" data-role="clear-location">Clear area</button>
+            </div>
+            <p class="location-picker__status profile-area-status" role="status" aria-live="polite" data-role="action-status"></p>
 
-        {# Collapsed Additional details #}
-        <details class="profile-additional-details"{% if form.thana_name.errors or form.store_donation_area.errors or form.share_email_after_accept.errors or form.preferred_contact_method.errors %} open{% endif %}>
-          <summary>Additional details</summary>
-          <div class="profile-additional-details__body">
-            {% include "donors/_profile_field.html" with field=form.thana_name %}
-            {% include "donors/_profile_field.html" with field=form.store_donation_area %}
+            <div id="donor-area-errors" class="profile-location-errors"{% if not form.donation_area_label.errors and not form.donation_area_latitude.errors and not form.donation_area_longitude.errors and not form.google_place_id.errors and not form.location_source.errors and not form.location_confirmed.errors %} hidden{% endif %}>
+              {% for error in form.donation_area_label.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+              {% for error in form.donation_area_latitude.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+              {% for error in form.donation_area_longitude.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+              {% for error in form.google_place_id.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+              {% for error in form.location_source.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+              {% for error in form.location_confirmed.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+            </div>
 
-            <details class="profile-additional-contact"{% if form.share_email_after_accept.errors or form.preferred_contact_method.errors %} open{% endif %}>
-              <summary>Additional contact options</summary>
-              <div class="profile-additional-contact__body">
-                {% if 'share_email_after_accept' in form.fields %}
-                  {% include "donors/_profile_field.html" with field=form.share_email_after_accept label_override="Share my email after I accept a request" described_by="profile-contact-help" %}
-                {% endif %}
-                {% include "donors/_profile_field.html" with field=form.preferred_contact_method %}
+            <details class="profile-map-disclosure" data-role="map-disclosure">
+              <summary>Choose on map</summary>
+              <div class="profile-area-picker" aria-label="Donation area picker">
+                <p class="profile-area-provider" role="status" aria-live="polite" data-role="provider-status">{% if google_maps_browser_api_key %}Loading map search…{% else %}Map search is unavailable right now. You can continue without selecting a donation area.{% endif %}</p>
+                <div class="profile-area-map location-picker__map" role="region" aria-label="Donation area map" aria-describedby="donor-area-map-help donor-area-errors" data-role="map">
+                  <p class="location-picker__map-fallback" data-role="map-fallback">Map preview is unavailable.</p>
+                </div>
+                <p id="donor-area-map-help" class="form-text">Adjust the pin if needed, then confirm your general area.</p>
+                <p class="profile-area-empty" data-role="empty-state" {% if form.location_confirmed.value %}hidden{% endif %}>No donation area selected.</p>
               </div>
             </details>
           </div>
-        </details>
 
-        <div class="profile-form-actions">
-          <a class="btn btn-outline-secondary" href="{% url 'donors:profile' %}">Cancel</a>
-          <button class="btn btn-brand" type="submit" name="action" value="save">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg>
-            Save donor profile
-          </button>
+          {# Last blood donation date (visible, optional) #}
+          <div class="profile-field profile-donation-date-block">
+            <label for="{{ form.last_donation_date.id_for_label }}">Last blood donation date (optional)</label>
+            <div class="profile-donation-date-row">
+              {{ form.last_donation_date }}
+              <label class="profile-never-donated" for="{{ form.never_donated_before.id_for_label }}">
+                <input class="form-check-input" type="checkbox" name="{{ form.never_donated_before.html_name }}" id="{{ form.never_donated_before.id_for_label }}" value="on"{% if form.never_donated_before.value %} checked{% endif %} data-role="never-donated-checkbox">
+                <span>I haven’t donated before</span>
+              </label>
+            </div>
+            <p class="profile-field-help">Self-reported; not a medical eligibility assessment and not shown in donor search.</p>
+            {% for error in form.last_donation_date.errors %}<p class="profile-field-error">{{ error }}</p>{% endfor %}
+          </div>
+
+          {# Contact & phone disclosure notice #}
+          <div class="profile-contact-block" id="profile-contact-help">
+            <p class="profile-field-help profile-contact-default" data-role="phone-share-help">
+              {% if phone_verified %}
+                Phone sharing requires a current grant in Privacy settings and only happens after you accept a contact request. In-app chat is available after acceptance regardless of phone sharing.
+              {% else %}
+                You can create, pause, or deactivate your donor profile without phone verification. Verify a phone only if you want to enable phone contact.
+              {% endif %}
+            </p>
+          </div>
+
+          {# Collapsed Additional details #}
+          <details class="profile-additional-details"{% if form.thana_name.errors or form.store_donation_area.errors or form.share_email_after_accept.errors or form.preferred_contact_method.errors %} open{% endif %}>
+            <summary>Additional details</summary>
+            <div class="profile-additional-details__body">
+              {% include "donors/_profile_field.html" with field=form.thana_name %}
+              {% include "donors/_profile_field.html" with field=form.store_donation_area %}
+
+              <details class="profile-additional-contact"{% if form.share_email_after_accept.errors or form.preferred_contact_method.errors %} open{% endif %}>
+                <summary>Additional contact options</summary>
+                <div class="profile-additional-contact__body">
+                  {% if 'share_email_after_accept' in form.fields %}
+                    {% include "donors/_profile_field.html" with field=form.share_email_after_accept label_override="Share my email after I accept a request" described_by="profile-contact-help" %}
+                  {% endif %}
+                  {% include "donors/_profile_field.html" with field=form.preferred_contact_method %}
+                </div>
+              </details>
+            </div>
+          </details>
+
+          <div class="profile-form-actions">
+            <a class="btn btn-outline-secondary" href="{% url 'donors:profile' %}">Cancel</a>
+            <button class="btn btn-brand" type="submit" name="action" value="save">
+              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg>
+              Save donor profile
+            </button>
+          </div>
+        </form>
+
+        {% if profile %}
+        <div class="profile-secondary-controls">
+          <details class="profile-extra-card">
+            <summary>Preview your public profile</summary>
+            <article class="donor-search__result card"><div class="card-body donor-search__result-card-body"><span class="donor-search__blood-mark" aria-hidden="true">{{ profile.get_blood_group_display }}</span><div class="donor-search__result-person"><h3>{{ profile.public_alias|default:"Blood donor" }}</h3><p class="donor-search__result-area">{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}{% if profile.ward or profile.city_corporation or profile.upazila %}, {% endif %}{{ profile.district.name_en }}{% endif %}</p></div></div></article>
+            <p class="profile-preview-note">Excludes private contact details, exact location, coordinates, and Place ID.</p>
+          </details>
+          <details class="profile-extra-card profile-lifecycle">
+            <summary>Profile controls</summary>
+            <p>Pausing changes availability. Deactivation hides the profile without deleting account data.</p>
+            <div class="profile-lifecycle-actions"><form method="post">{% csrf_token %}<button class="btn btn-outline-brand" type="submit" name="action" value="pause">Pause profile</button></form><form method="post">{% csrf_token %}<button class="btn btn-outline-danger" type="submit" name="action" value="deactivate">Deactivate profile</button></form></div>
+          </details>
         </div>
-      </form>
-
-      {% if profile %}
-      <div class="profile-secondary-controls">
-        <details class="profile-extra-card">
-          <summary>Preview your public profile</summary>
-          <article class="donor-search__result card"><div class="card-body donor-search__result-card-body"><span class="donor-search__blood-mark" aria-hidden="true">{{ profile.get_blood_group_display }}</span><div class="donor-search__result-person"><h3>{{ profile.public_alias|default:"Blood donor" }}</h3><p class="donor-search__result-area">{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}{% if profile.ward or profile.city_corporation or profile.upazila %}, {% endif %}{{ profile.district.name_en }}{% endif %}</p></div></div></article>
-          <p class="profile-preview-note">Excludes private contact details, exact location, coordinates, and Place ID.</p>
-        </details>
-        <details class="profile-extra-card profile-lifecycle">
-          <summary>Profile controls</summary>
-          <p>Pausing changes availability. Deactivation hides the profile without deleting account data.</p>
-          <div class="profile-lifecycle-actions"><form method="post">{% csrf_token %}<button class="btn btn-outline-brand" type="submit" name="action" value="pause">Pause profile</button></form><form method="post">{% csrf_token %}<button class="btn btn-outline-danger" type="submit" name="action" value="deactivate">Deactivate profile</button></form></div>
-        </details>
+        {% endif %}
       </div>
-      {% endif %}
+
+      <aside class="profile-aside" aria-label="Donor profile guidance">
+        <article class="profile-info-card">
+          <div class="profile-info-card__art" aria-hidden="true">
+            <svg viewBox="0 0 240 90" focusable="false">
+              <path fill="#FFE6E9" d="M0 64c45-18 82-18 122 0s78 18 118 0v26H0Z"/>
+              <g transform="translate(96 8)">
+                <path d="M16 10V5a6 6 0 0 1 12 0v5" fill="none" stroke="#650D18" stroke-width="3" stroke-linecap="round"/>
+                <rect x="6" y="10" width="32" height="44" rx="7" fill="#FFFDFC" stroke="#C8101E" stroke-width="3"/>
+                <path d="M22 21c-4 6-7 10-7 14a7 7 0 0 0 14 0c0-4-3-8-7-14z" fill="#C8101E"/>
+                <circle cx="4" cy="48" r="10" fill="#FFFFFF" stroke="#EAB6BC" stroke-width="2"/>
+                <path d="M4 43v10M-1 48h10" stroke="#C8101E" stroke-width="2.5" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+          <div class="profile-info-card__body">
+            <h2>Why create a donor profile?</h2>
+            <ul class="profile-info-list profile-info-list--checks">
+              <li><span aria-hidden="true">✓</span><span>Get discovered by people who need blood.</span></li>
+              <li><span aria-hidden="true">✓</span><span>Receive and accept blood requests.</span></li>
+              <li><span aria-hidden="true">✓</span><span>Help your community.</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="profile-info-card">
+          <div class="profile-info-card__body">
+            <div class="profile-info-card__title">
+              <span class="profile-section-heading__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 8.2 8 9.5 4.6-1.3 8-4.9 8-9.5V6.5L12 3z"/></svg>
+              </span>
+              <h2>Your privacy &amp; safety</h2>
+            </div>
+            <ul class="profile-info-list profile-info-list--icons">
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <span>Phone numbers are not publicly displayed.</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 19c.4-3.5 2.5-5.5 6-5.5s5.6 2 6 5.5M17 11a3 3 0 1 0 0-6"/></svg>
+                <span>Only accepted connections can access permitted contact information.</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                <span>You can control donor discovery through <a href="{% url 'governance:privacy_settings' %}">privacy settings</a>.</span>
+              </li>
+            </ul>
+          </div>
+        </article>
+      </aside>
     </div>
   </div>
 </section>

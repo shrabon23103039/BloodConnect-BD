@@ -1,4 +1,4 @@
-﻿import tempfile
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -85,7 +85,10 @@ def test_registration_redesign_is_responsive_and_retains_controls(live_server, s
         assert "phone_error" in page.locator("input[name='phone_e164']").get_attribute(
             "aria-describedby"
         )
-        assert page.get_by_text("E.164 format", exact=False).is_visible()
+        assert page.get_by_text(
+            "Bangladesh mobile numbers must be 11 digits in national format",
+            exact=False,
+        ).is_visible()
         page.set_viewport_size({"width": 390, "height": 844})
         page.screenshot(
             path=str(

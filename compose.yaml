@@ -106,20 +106,14 @@ services:
       EMAIL_HOST_PASSWORD: ${EMAIL_HOST_PASSWORD:-}
       DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-}
     command:
-      - gunicorn
-      - config.wsgi:application
-      - --bind
-      - 0.0.0.0:8000
-      - --workers
-      - "2"
-      - --threads
-      - "2"
-      - --timeout
-      - "60"
-      - --access-logfile
+      - daphne
+      - -b
+      - 0.0.0.0
+      - -p
+      - "8000"
+      - --access-log
       - "-"
-      - --error-logfile
-      - "-"
+      - config.asgi:application
     depends_on:
       db:
         condition: service_healthy

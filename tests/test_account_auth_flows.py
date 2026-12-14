@@ -136,7 +136,7 @@ class AccountAuthFlowTests(TestCase):
             email="", phone_e164="0170000000", display_name="Invalid Phone"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "E.164 format")
+        self.assertContains(response, "Bangladesh mobile numbers must be 11 digits in national format")
         self.assertFalse(User.objects.filter(display_name="Invalid Phone").exists())
 
     def test_phone_registration_validation_response_preserves_selected_identifier(self):
@@ -149,7 +149,7 @@ class AccountAuthFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'name="identifier_mode_ui" value="phone" checked')
         self.assertContains(response, 'data-registration-phone-group >')
-        self.assertContains(response, "E.164 format")
+        self.assertContains(response, "Bangladesh mobile numbers must be 11 digits in national format")
         self.assertFalse(User.objects.exists())
 
     def test_verification_form_normalizes_local_bangladesh_phone_before_validation(self):

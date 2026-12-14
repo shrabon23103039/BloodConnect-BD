@@ -37,6 +37,9 @@ class ApiResourceTests(TestCase):
         self.upazila = self.location("Synthetic upazila", LocationLevel.UPAZILA, self.district)
         self.recipient = self.make_user("api-recipient@example.test")
         self.donor_user = self.make_user("api-donor@example.test", verified_email=True)
+        self.donor_user.phone_e164 = "+8801700000010"
+        self.donor_user.phone_verified_at = timezone.now()
+        self.donor_user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         self.other = self.make_user("api-other@example.test")
         self.donor = DonorProfile.objects.create(
             user=self.donor_user,
@@ -160,7 +163,7 @@ class ApiResourceTests(TestCase):
         )
         self.assertEqual(self.client.get(reverse("api_v1:donor_list")).json()["count"], 1)
 
-    def test_coordinate_query_excludes_donors_without_confirmed_coordinates(self):
+    def test_coordinate_query_is_rejected_until_matching_is_approved(self):
         baseline = self.client.get(reverse("api_v1:donor_list"))
         coordinate_query = self.client.get(
             reverse("api_v1:donor_list"),
@@ -168,9 +171,10 @@ class ApiResourceTests(TestCase):
         )
 
         self.assertEqual(baseline.status_code, 200)
-        self.assertEqual(coordinate_query.status_code, 200)
+        self.assertEqual(coordinate_query.status_code, 400)
+        self.assertNotIn("23.7465", str(coordinate_query.json()))
+        self.assertNotIn("90.3760", str(coordinate_query.json()))
         self.assertEqual(len(baseline.json()["results"]), 1)
-        self.assertEqual(coordinate_query.json()["results"], [])
 
     def test_guest_api_search_filters_city_locations_without_exposing_private_fields(self):
         corporation = self.location(
@@ -453,9 +457,18 @@ class ApiResourceTests(TestCase):
         self.assertEqual(accepted.json()["status"], ContactRequestStatus.ACCEPTED)
         self.assertIsNone(accepted.json()["contact"])
 
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
         self.authenticate(self.recipient)
         disclosed = self.client.get(detail_url)
-        self.assertEqual(disclosed.json()["contact"], {"email": self.donor_user.email})
+        self.assertEqual(
+            disclosed.json()["contact"],
+            {"phone": "+8801700000010", "email": self.donor_user.email},
+        )
         self.assertEqual(ContactRequest.objects.get(pk=contact_request_id).status, ContactRequestStatus.ACCEPTED)
         connection = self.client.get(reverse("api_v1:connection_list"))
         self.assertEqual(connection.status_code, 200)
@@ -463,7 +476,7 @@ class ApiResourceTests(TestCase):
         connection_detail_url = reverse("api_v1:connection_detail", args=[connection_id])
         self.assertEqual(
             self.client.get(connection_detail_url).json()["contact"],
-            {"email": self.donor_user.email},
+            {"phone": "+8801700000010", "email": self.donor_user.email},
         )
         self.authenticate(self.other)
         self.assertEqual(self.client.get(connection_detail_url).status_code, 404)
@@ -474,7 +487,10 @@ class ApiResourceTests(TestCase):
             policy_version="draft-1",
             granted=False,
         )
-        self.assertIsNone(self.client.get(detail_url).json()["contact"])
+        self.assertEqual(
+            self.client.get(detail_url).json()["contact"],
+            {"phone": "+8801700000010"},
+        )
         close = self.client.post(
             reverse("api_v1:connection_action", args=[connection_id, "close"]),
             {},
@@ -762,7 +778,7 @@ class ApiResourceTests(TestCase):
         self.assertEqual(throttled["Retry-After"], "60")
         self.assertEqual(Message.objects.count(), 30)
 
-    def test_donor_search_and_detail_api_geo_parity_keeps_private_fields_hidden(self):
+    def test_geo_only_donor_is_not_returned_by_admin_search_or_coordinate_search(self):
         from django.utils import timezone
         from apps.donors.models import DonorAreaLocationSource
         from apps.governance.models import ConsentType, record_consent
@@ -794,29 +810,26 @@ class ApiResourceTests(TestCase):
             granted=True,
         )
 
-        # Without geo params, existing administrative-only donor_list excludes map-only profiles.
+        # Administrative search excludes map-only profiles.
         no_geo = self.client.get(reverse("api_v1:donor_list"))
         self.assertEqual(no_geo.status_code, 200)
         self.assertNotIn(str(geo_profile.pk), [row["id"] for row in no_geo.json()["results"]])
 
-        # With geo params, geo_profile is returned without coordinates, email, or phone.
+        # The coordinate query is rejected until the required boundary approval exists.
         geo_resp = self.client.get(
             reverse("api_v1:donor_list"),
             {"latitude": "23.8041", "longitude": "90.3667", "radius_km": "10"},
         )
-        self.assertEqual(geo_resp.status_code, 200)
-        results = geo_resp.json()["results"]
-        self.assertEqual([row["id"] for row in results], [str(geo_profile.pk)])
-        self.assertIsNone(results[0]["district"])
-        self.assertNotIn("donation_area_latitude", results[0])
-        self.assertNotIn("email", results[0])
+        self.assertEqual(geo_resp.status_code, 400)
+        self.assertNotIn("23.8041", str(geo_resp.json()))
+        self.assertNotIn("90.3667", str(geo_resp.json()))
 
         # DonorDetailApiView supports contactable() geo-only donors.
         detail_resp = self.client.get(reverse("api_v1:donor_detail", args=[geo_profile.pk]))
         self.assertEqual(detail_resp.status_code, 200)
         self.assertEqual(detail_resp.json()["public_alias"], "Geo API Donor")
 
-        # Invalid geo params return 400.
+        # Coordinate matching remains disabled regardless of coordinate values.
         self.assertEqual(
             self.client.get(reverse("api_v1:donor_list"), {"latitude": "95", "longitude": "90"}).status_code,
             400,

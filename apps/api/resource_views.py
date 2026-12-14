@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 
 from apps.accounts.permissions import AccountRole, IsActiveAccount, has_role
 from apps.accounts.throttling import limited_by_ip
+from apps.connections.consumers import broadcast_chat_message
 from apps.api.serializers import (
     BloodRequestOwnerReadSerializer,
     BloodRequestReadSerializer,
@@ -43,8 +44,13 @@ from apps.connections.services import (
     transition_connection,
     transition_contact_request,
 )
+from apps.connections.throttling import (
+    CONNECTION_CHAT_SEND_LIMIT,
+    CONNECTION_CHAT_SEND_SCOPE,
+    CONNECTION_CHAT_SEND_WINDOW_SECONDS,
+)
 from apps.donors.models import AvailabilityStatus, DonorProfile
-from apps.donors.search_forms import DonorSearchForm
+from apps.donors.search_forms import DONOR_LOCATION_SEARCH_PARAMS, DonorSearchForm
 from apps.requests.models import BloodRequest, BloodRequestStatus
 from apps.requests.services import create_blood_request, transition_blood_request, update_blood_request
 
@@ -88,6 +94,14 @@ class DonorSearchApiView(APIView):
     @limited_by_ip(scope="api-donor-search", limit=30, window_seconds=60, api_response=True)
     @extend_schema(operation_id="donor_search_list", responses=PaginatedDonorSearchSerializer)
     def get(self, request):
+        if any(name in request.query_params for name in DONOR_LOCATION_SEARCH_PARAMS):
+            raise ValidationError(
+                {
+                    "location": [
+                        "Nearby donor matching is unavailable. Use administrative area filters."
+                    ]
+                }
+            )
         form = DonorSearchForm(request.query_params or None)
         if form.is_bound and not form.is_valid():
             raise ValidationError(form.errors)
@@ -102,21 +116,14 @@ class DonorSearchApiView(APIView):
             value = filters.get(field)
             if value:
                 base_qs = base_qs.filter(**{field: value})
-        if filters.get("latitude") is not None:
-            profiles = base_qs.discoverable_near(
-                latitude=filters["latitude"],
-                longitude=filters["longitude"],
-                radius_km=filters["radius_km"],
+        profiles = (
+            base_qs.discoverable()
+            .select_related(
+                "division", "district", "upazila", "union",
+                "city_corporation", "city_zone", "ward",
             )
-        else:
-            profiles = (
-                base_qs.discoverable()
-                .select_related(
-                    "division", "district", "upazila", "union",
-                    "city_corporation", "city_zone", "ward",
-                )
-                .order_by("district__name_en", "public_alias", "id")
-            )
+            .order_by("district__name_en", "public_alias", "id")
+        )
         paginator = self.pagination_class()
         page = paginator.paginate_queryset(profiles, request, view=self)
         return paginator.get_paginated_response(DonorSearchSerializer(page, many=True).data)
@@ -471,6 +478,21 @@ class ConnectionMessagesApiView(APIView):
                 )
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(messages, request, view=self)
+        if request.query_params.get("mark_read") == "1":
+            from apps.notifications.models import (
+                Notification,
+                NotificationChannel,
+                NotificationType,
+            )
+
+            Notification.objects.filter(
+                recipient=request.user,
+                notification_type=NotificationType.CONNECTION_MESSAGE,
+                channel=NotificationChannel.IN_APP,
+                resource_type="connection",
+                resource_id=conversation.connection_id,
+                read_at__isnull=True,
+            ).update(read_at=timezone.now())
         serialized = ConversationMessageReadSerializer(
             page,
             many=True,
@@ -479,9 +501,9 @@ class ConnectionMessagesApiView(APIView):
         return paginator.get_paginated_response(serialized.data)
 
     @limited_by_ip(
-        scope="api-chat-send",
-        limit=30,
-        window_seconds=60,
+        scope=CONNECTION_CHAT_SEND_SCOPE,
+        limit=CONNECTION_CHAT_SEND_LIMIT,
+        window_seconds=CONNECTION_CHAT_SEND_WINDOW_SECONDS,
         api_response=True,
     )
     @extend_schema(
@@ -504,6 +526,7 @@ class ConnectionMessagesApiView(APIView):
             raise NotFound("Conversation not found.") from error
         except DjangoValidationError as error:
             _raise_validation(error)
+        broadcast_chat_message(connection_id=connection_id, message=message)
         return Response(
             ConversationMessageReadSerializer(
                 message,

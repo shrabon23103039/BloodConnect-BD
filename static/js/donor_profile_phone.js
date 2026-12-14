@@ -76,7 +76,7 @@
       phoneShareCheckbox.disabled = false;
     }
     if (phoneShareHelp) {
-      phoneShareHelp.textContent = "Optional. Shared only after you accept a request.";
+      phoneShareHelp.textContent = "Phone sharing requires a current grant in Privacy settings and only happens after you accept a contact request. In-app chat is available after acceptance regardless of phone sharing.";
     }
     if (
       preferredMethodSelect &&

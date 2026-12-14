@@ -22,11 +22,6 @@ class DonorProfileForm(forms.ModelForm):
             "They are not shared or used in donor search."
         ),
     )
-    phone_share_after_accept = forms.BooleanField(
-        required=False,
-        label="Share my phone after I accept a request",
-        help_text="Your phone is private and only shared after you accept a request.",
-    )
     never_donated_before = forms.BooleanField(
         required=False,
         label="I haven’t donated before",
@@ -89,21 +84,7 @@ class DonorProfileForm(forms.ModelForm):
             self.fields.pop("availability_status")
             self.fields.pop("visibility_enabled")
         phone_verified = bool(user.phone_e164 and user.phone_verified_at)
-        phone_consent_active = phone_verified and consent_state.get(
-            ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-            False,
-        )
         if phone_verified:
-            self.consent_fields.add("phone_share_after_accept")
-            if not self.is_bound:
-                self.initial["phone_share_after_accept"] = phone_consent_active
-        else:
-            if not self.is_bound:
-                self.initial["phone_share_after_accept"] = False
-                self.fields["phone_share_after_accept"].widget.attrs["disabled"] = True
-
-        posted_phone_consent = self.is_bound and bool(self.data.get("phone_share_after_accept"))
-        if phone_verified and (phone_consent_active or posted_phone_consent):
             available_methods.append((PreferredContactMethod.PHONE_AFTER_ACCEPT, "Phone after acceptance"))
         if user.email and user.email_verified_at:
             available_methods.append((PreferredContactMethod.EMAIL_AFTER_ACCEPT, "Email after acceptance"))
@@ -120,7 +101,7 @@ class DonorProfileForm(forms.ModelForm):
         if (
             not self.is_bound
             and self.instance.preferred_contact_method == PreferredContactMethod.PHONE_AFTER_ACCEPT
-            and not phone_consent_active
+            and not phone_verified
         ):
             self.initial["preferred_contact_method"] = PreferredContactMethod.IN_APP
 
@@ -175,26 +156,11 @@ class DonorProfileForm(forms.ModelForm):
             cleaned["last_donation_date"] = None
 
         phone_verified = bool(self.account.phone_e164 and self.account.phone_verified_at)
-        if cleaned.get("phone_share_after_accept") and not phone_verified:
-            self.add_error(
-                "phone_share_after_accept",
-                "Verify a phone number before enabling phone sharing.",
-            )
-
         method = cleaned.get("preferred_contact_method")
-        if method == PreferredContactMethod.PHONE_AFTER_ACCEPT and not (
-            phone_verified
-            and (
-                cleaned.get("phone_share_after_accept")
-                or current_consent_state(self.account).get(
-                    ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-                    False,
-                )
-            )
-        ):
+        if method == PreferredContactMethod.PHONE_AFTER_ACCEPT and not phone_verified:
             self.add_error(
                 "preferred_contact_method",
-                "A verified phone number and active phone-sharing consent are required for this contact method.",
+                "A verified phone number is required for this contact method.",
             )
         if method == PreferredContactMethod.EMAIL_AFTER_ACCEPT and "share_email_after_accept" not in self.share_fields:
             self.add_error("preferred_contact_method", "A verified email address is required for this contact method.")

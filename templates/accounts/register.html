@@ -76,8 +76,12 @@
 
           <div class="registration-field" data-registration-phone-group {% if form.identifier_type.value != 'phone' %}hidden{% endif %}>
             <label for="{{ form.phone_e164.id_for_label }}">Phone number</label>
-            {{ form.phone_e164 }}
-            <p class="registration-field-help">Bangladesh number: 01XXXXXXXXX or +8801XXXXXXXXX.</p>
+            <div class="bd-phone-input" data-bd-phone>
+              <span class="bd-phone-input__prefix" aria-hidden="true"><span class="bd-phone-input__flag">🇧🇩</span><span class="bd-phone-input__code">+880</span></span>
+              {{ form.phone_e164 }}
+            </div>
+            <p class="bd-phone-feedback" role="status" aria-live="polite" data-bd-phone-feedback hidden></p>
+            <p class="registration-field-help">Bangladesh mobile: 01XXXXXXXXX (normalized to +8801XXXXXXXXX).</p>
             {% for error in form.phone_e164.errors %}<p class="registration-field-error" id="phone_error">{{ error }}</p>{% endfor %}
           </div>
         </fieldset>

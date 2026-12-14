@@ -1,30 +1,30 @@
 /* One public-site shell shared by the landing, information and auth pages. */
 body.public-site {
-  --bc-primary: #ae101b;
-  --bc-primary-hover: #8d0712;
-  --bc-primary-soft: #fdebed;
-  --bc-blush: #fff7f8;
-  --bc-warm: #fffafa;
-  --bc-ink: #14213d;
-  --bc-muted: #53627d;
-  --bc-border: #f0dfe1;
-  --bc-surface: #fff;
-  --bc-success: #067647;
-  --bc-warning: #b54708;
-  --bc-danger: #b42318;
-  --bc-focus: #175cd3;
-  --color-primary-700: var(--bc-primary);
-  --color-primary-600: #b4232a;
-  --color-primary-100: var(--bc-primary-soft);
-  --color-navy-900: var(--bc-ink);
-  --color-text: #26344e;
-  --color-muted: var(--bc-muted);
-  --color-surface: var(--bc-surface);
-  --color-page: #fff9fa;
-  --color-border: #e8dfe1;
+  --bc-primary: var(--brand-crimson);
+  --bc-primary-hover: var(--brand-crimson-hover);
+  --bc-primary-soft: var(--brand-soft);
+  --bc-blush: #FFF7F8;
+  --bc-warm: var(--brand-bg);
+  --bc-ink: var(--brand-ink);
+  --bc-muted: var(--brand-muted);
+  --bc-border: var(--brand-border);
+  --bc-surface: var(--brand-surface);
+  --bc-success: var(--color-success);
+  --bc-warning: var(--color-warning);
+  --bc-danger: var(--color-danger);
+  --bc-focus: var(--brand-focus);
+  --color-primary-700: var(--brand-crimson);
+  --color-primary-600: var(--brand-crimson);
+  --color-primary-100: var(--brand-soft);
+  --color-navy-900: var(--brand-ink);
+  --color-text: var(--brand-ink);
+  --color-muted: var(--brand-muted);
+  --color-surface: var(--brand-surface);
+  --color-page: var(--brand-bg);
+  --color-border: var(--brand-border);
   min-width: 320px;
-  background: var(--bc-surface);
-  color: var(--bc-ink);
+  background: var(--brand-bg);
+  color: var(--brand-ink);
   font-family: var(--font-sans);
 }
 
@@ -55,26 +55,13 @@ body.public-site .site-header .navbar > .container {
 body.public-site .brand-mark {
   display: inline-flex;
   align-items: center;
-  gap: .7rem;
-  padding-right: 1.4rem;
-  border-right: 1px solid #dfe2e8;
-  color: #121a2b;
-  font-size: 1.3rem;
-  font-weight: 780;
-  letter-spacing: -.045em;
+  padding-right: 1.25rem;
+  border-right: 1px solid var(--brand-border);
+  text-decoration: none;
   white-space: nowrap;
 }
 
-body.public-site .brand-mark:hover { color: var(--bc-primary); }
-body.public-site .brand-country { color: var(--bc-primary); }
-
-body.public-site .brand-icon {
-  width: 2.55rem;
-  height: 2.9rem;
-  border-radius: 0;
-  background: transparent url("../img/bloodconnect-mark.svg") center / contain no-repeat;
-  font-size: 0;
-}
+body.public-site .brand-mark:hover { opacity: .92; }
 
 body.public-site .navbar-nav { gap: .25rem !important; }
 body.public-site .navbar-nav .nav-link {
@@ -159,8 +146,8 @@ body.public-site .alert-success { border-color: #a6f4c5; background: #ecfdf3; co
 body.public-site .alert-danger { border-color: #fecdca; background: #fef3f2; color: #912018; }
 
 body.public-site .site-footer {
-  border-top: 1px solid #f1e5e6;
-  background: linear-gradient(110deg, #fff, #fffafa 70%, #fff1f2);
+  border-top: 1px solid var(--brand-border);
+  background: linear-gradient(110deg, var(--brand-surface), var(--brand-bg) 70%, #FFF1F2);
   padding: 1.15rem 0;
 }
 body.public-site .footer-layout {
@@ -172,19 +159,13 @@ body.public-site .footer-layout {
 body.public-site .footer-brand {
   display: inline-flex;
   align-items: center;
-  gap: .55rem;
-  color: #171923;
-  font-size: 1.08rem;
-  font-weight: 760;
-  letter-spacing: -.035em;
   text-decoration: none;
 }
-body.public-site .footer-brand::before {
-  width: 2rem;
-  height: 2.4rem;
-  flex: 0 0 2rem;
-  background: url("../img/bloodconnect-mark.svg") center / contain no-repeat;
-  content: "";
+body.public-site .footer-brand-logo {
+  height: 34px;
+  width: auto;
+  display: block;
+  object-fit: contain;
 }
 body.public-site .footer-note,
 body.public-site .footer-copyright {
@@ -279,8 +260,7 @@ body.public-site .footer-copyright { margin: 0; white-space: nowrap; }
 
 @media (max-width: 991.98px) {
   body.public-site .site-header .navbar > .container { width: calc(100% - 2rem); min-height: 64px; padding: .45rem .78rem; }
-  body.public-site .brand-mark { gap: .55rem; padding-right: 0; border: 0; font-size: clamp(1.02rem, 2.8vw, 1.25rem); }
-  body.public-site .brand-icon { width: 2.25rem; height: 2.55rem; }
+  body.public-site .brand-mark { padding-right: 0; border: 0; }
   body.public-site .navbar-toggler { padding: .46rem .56rem; }
   body.public-site .navbar-collapse { flex-basis: 100%; margin-top: .55rem; padding-top: .45rem; border-top: 1px solid #f2e4e5; }
   body.public-site .navbar-nav { align-items: stretch !important; gap: .15rem !important; }
@@ -305,8 +285,7 @@ body.public-site .footer-copyright { margin: 0; white-space: nowrap; }
 
 @media (max-width: 359.98px) {
   body.public-site .site-header .navbar > .container { width: calc(100% - .8rem); padding-inline: .55rem; }
-  body.public-site .brand-mark { font-size: 1rem; }
-  body.public-site .brand-icon { width: 2rem; height: 2.3rem; }
+  body.public-site .brand-logo-horizontal { height: 28px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

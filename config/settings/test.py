@@ -20,6 +20,11 @@ CACHES = {
 CELERY_BROKER_URL = "memory://"
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels.layers.InMemoryChannelLayer",
+    }
+}
 NOTIFICATION_DELIVERY_MODE = "mock"
 STORAGES = {
     **STORAGES,

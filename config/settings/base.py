@@ -103,6 +103,7 @@ INSTALLED_APPS = [
     "allauth.socialaccount.providers.google",
     "rest_framework",
     "drf_spectacular",
+    "channels",
     "apps.accounts.apps.AccountsConfig",
     "apps.governance.apps.GovernanceConfig",
     "apps.locations.apps.LocationsConfig",
@@ -203,6 +204,22 @@ MIDDLEWARE = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 ASGI_APPLICATION = "config.asgi.application"
+CHANNEL_LAYERS = (
+    {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [redis_database_url(REDIS_URL, 2)],
+            },
+        }
+    }
+    if REDIS_URL
+    else {
+        "default": {
+            "BACKEND": "channels.layers.InMemoryChannelLayer",
+        }
+    }
+)
 
 TEMPLATES = [
     {

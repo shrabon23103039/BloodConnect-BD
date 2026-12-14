@@ -95,3 +95,8 @@ backups/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Local synthetic demo exports and geocoding cache
+data/demo/*.xlsx
+data/demo/*.csv
+data/demo/dhaka_places_cache.json

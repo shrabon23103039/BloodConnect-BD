@@ -39,7 +39,10 @@ class DonorProfileFlowTests(TestCase):
         user = User.objects.create_user(email=email, password=PASSWORD, display_name=email)
         user.account_status = AccountStatus.ACTIVE
         user.email_verified_at = timezone.now()
-        user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+        suffix = f"{sum(ord(c) for c in email) % 10000:04d}"
+        user.phone_e164 = f"+880170000{suffix}"
+        user.phone_verified_at = timezone.now()
+        user.save(update_fields=["account_status", "email_verified_at", "phone_e164", "phone_verified_at", "updated_at"])
         return user
 
     def location(self, name, level, parent=None, **extra):
@@ -162,7 +165,7 @@ class DonorProfileFlowTests(TestCase):
         self.assertContains(response, "I haven’t donated before")
         self.assertContains(response, "not a medical eligibility assessment")
         self.assertContains(response, "Additional details")
-        self.assertContains(response, "Share my phone after I accept a request")
+        self.assertContains(response, "Phone sharing requires a current grant in Privacy settings")
         self.assertContains(response, "Save donor profile")
         self.assertNotContains(response, "GOOGLE_MAPS_BROWSER_API_KEY")
         self.assertContains(response, 'aria-describedby="profile-contact-help"')
@@ -348,15 +351,21 @@ class DonorProfileFlowTests(TestCase):
         )
         privacy_response = self.client.get(reverse("governance:privacy_settings"))
         self.assertIn("phone_share_after_accept", privacy_response.context["form"].fields)
+        self.assertTrue(
+            privacy_response.context["form"]["phone_share_after_accept"].value()
+        )
 
     def test_phone_contact_section_masks_number_and_shows_inline_verification_when_missing(self):
+        self.user.phone_e164 = None
+        self.user.phone_verified_at = None
+        self.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         response = self.client.get(self.url)
 
         self.assertContains(response, 'data-role="inline-phone-input"')
         self.assertContains(response, "Verify phone")
         self.assertContains(response, reverse("accounts:phone_add"))
         self.assertContains(response, "never shown in public donor search")
-        self.assertContains(response, "In-app chat is the default contact method for accepted requests.")
+        self.assertContains(response, "You can create, pause, or deactivate your donor profile without phone verification.")
 
         self.user.phone_e164 = "+8801700000012"
         self.user.save(update_fields=["phone_e164", "updated_at"])
@@ -371,25 +380,10 @@ class DonorProfileFlowTests(TestCase):
         self.assertContains(response, "Verified")
         self.assertNotContains(response, self.user.phone_e164)
 
-    def test_phone_share_consent_not_auto_granted_and_requires_verified_phone(self):
-        # Unverified phone cannot enable phone sharing consent.
-        response = self.client.post(
-            self.url,
-            self.profile_data(
-                preferred_contact_method=PreferredContactMethod.IN_APP,
-                share_email_after_accept="",
-                phone_share_after_accept="on",
-            ),
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context["form"].is_valid())
-        self.assertIn("phone_share_after_accept", response.context["form"].errors)
-
-        # Verify phone; saving profile without checking phone_share_after_accept must NOT auto-grant consent.
-        self.user.phone_e164 = "+8801700000019"
-        self.user.phone_verified_at = timezone.now()
+    def test_donor_profile_does_not_require_phone_and_phone_disclosure_requires_current_consent(self):
+        self.user.phone_e164 = None
+        self.user.phone_verified_at = None
         self.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
-
         response = self.client.post(
             self.url,
             self.profile_data(
@@ -400,21 +394,23 @@ class DonorProfileFlowTests(TestCase):
         self.assertRedirects(response, self.url)
         profile = DonorProfile.objects.get(user=self.user)
         self.assertFalse(has_current_contact_consent(profile=profile, channel="phone"))
-        self.assertFalse(profile.share_phone_after_accept)
 
-        # Explicitly checking phone_share_after_accept grants ConsentRecord without relying on legacy boolean.
+        self.user.phone_e164 = "+8801700000019"
+        self.user.phone_verified_at = timezone.now()
+        self.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
+        profile.user.refresh_from_db()
+
+        privacy_url = reverse("governance:privacy_settings")
         response = self.client.post(
-            self.url,
-            self.profile_data(
-                preferred_contact_method=PreferredContactMethod.IN_APP,
-                share_email_after_accept="",
-                phone_share_after_accept="on",
-            ),
+            privacy_url,
+            {"phone_share_after_accept": "on"},
         )
-        self.assertRedirects(response, self.url)
-        profile.refresh_from_db()
+        self.assertRedirects(response, privacy_url)
         self.assertTrue(has_current_contact_consent(profile=profile, channel="phone"))
-        self.assertFalse(profile.share_phone_after_accept)
+
+        response = self.client.post(privacy_url, {})
+        self.assertRedirects(response, privacy_url)
+        self.assertFalse(has_current_contact_consent(profile=profile, channel="phone"))
 
         # Donor search never exposes phone number.
         DonorProfile.objects.filter(pk=profile.pk).update(
@@ -460,7 +456,7 @@ class DonorProfileFlowTests(TestCase):
         profile.refresh_from_db()
         self.assertEqual(str(profile.last_donation_date), "2026-01-15")
 
-    def test_phone_preference_requires_verified_phone_and_current_ledger_consent(self):
+    def test_phone_preference_requires_verified_phone_only(self):
         self.user.email = None
         self.user.email_verified_at = None
         self.user.phone_e164 = "+8801700000000"
@@ -477,15 +473,6 @@ class DonorProfileFlowTests(TestCase):
         profile = DonorProfile.objects.create(
             user=self.user,
             blood_group=BloodGroup.O_POSITIVE,
-            share_phone_after_accept=True,
-        )
-        profile.preferred_contact_method = PreferredContactMethod.PHONE_AFTER_ACCEPT
-        profile.save(update_fields=["preferred_contact_method", "updated_at"])
-        record_consent(
-            user=self.user,
-            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-            policy_version="draft-1",
-            granted=True,
         )
         record_consent(
             user=self.user,
@@ -499,15 +486,17 @@ class DonorProfileFlowTests(TestCase):
             self.url,
             self.profile_data(preferred_contact_method=PreferredContactMethod.PHONE_AFTER_ACCEPT),
         )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context["form"].is_valid())
+        self.assertRedirects(response, self.url)
         profile.refresh_from_db()
-        self.assertTrue(profile.share_phone_after_accept)
         self.assertEqual(
             profile.preferred_contact_method,
             PreferredContactMethod.PHONE_AFTER_ACCEPT,
         )
+
+        # Removing phone verification revokes disclosure and preferred phone option.
+        self.user.phone_verified_at = None
+        self.user.save(update_fields=["phone_verified_at", "updated_at"])
+        self.assertFalse(has_current_contact_consent(profile=profile, channel="phone"))
         form = self.client.get(self.url).context["form"]
         self.assertEqual(
             [value for value, label in form.fields["preferred_contact_method"].choices],
@@ -519,6 +508,9 @@ class DonorProfileFlowTests(TestCase):
         )
 
     def test_pause_and_deactivation_hide_the_profile_and_revoke_discovery(self):
+        self.user.phone_e164 = None
+        self.user.phone_verified_at = None
+        self.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         profile = DonorProfile.objects.create(
             user=self.user,
             blood_group=BloodGroup.O_POSITIVE,

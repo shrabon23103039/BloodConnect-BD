@@ -28,7 +28,6 @@ from apps.notifications.services import (
     notify_new_connection_message,
 )
 from apps.moderation.services import is_blocked_between
-from apps.donors.services import has_current_contact_consent
 
 CONTACT_REQUEST_TTL = timedelta(hours=48)
 
@@ -149,7 +148,7 @@ def transition_contact_request(*, user, contact_request_id, target_status, now=N
     actor = _active_user(user)
     try:
         request = ContactRequest.objects.select_for_update().select_related(
-            "donor_profile"
+            "donor_profile__user"
         ).get(pk=contact_request_id)
     except ContactRequest.DoesNotExist as error:
         raise PermissionDenied("You may only change a contact request addressed to you.") from error

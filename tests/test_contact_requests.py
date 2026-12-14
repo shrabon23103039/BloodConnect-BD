@@ -32,7 +32,7 @@ from apps.donors.models import (
     DonorProfile,
     DonorProfileStatus,
 )
-from apps.governance.models import ConsentType, record_consent
+from apps.governance.models import ConsentRecord, ConsentType, record_consent
 from apps.locations.models import Location, LocationLevel
 from apps.moderation.services import create_user_block
 from apps.notifications.models import (
@@ -53,6 +53,9 @@ class ContactRequestServiceTests(TestCase):
         cache.clear()
         self.recipient = self.make_user("recipient@example.test")
         self.donor_user = self.make_user("donor@example.test")
+        self.donor_user.phone_e164 = "+8801700000001"
+        self.donor_user.phone_verified_at = timezone.now()
+        self.donor_user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         self.other_user = self.make_user("other@example.test")
         division = self.location("Synthetic division", LocationLevel.DIVISION)
         district = self.location("Synthetic district", LocationLevel.DISTRICT, division)
@@ -396,6 +399,19 @@ class ContactRequestServiceTests(TestCase):
             ),
             {},
         )
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {"phone": "+8801700000001"},
+        )
 
         self.donor_user.email_verified_at = timezone.now()
         self.donor_user.save(update_fields=["email_verified_at", "updated_at"])
@@ -412,7 +428,10 @@ class ContactRequestServiceTests(TestCase):
             recipient=self.recipient,
             connection_id=connection.pk,
         )
-        self.assertEqual(channels, {"email": self.donor_user.email})
+        self.assertEqual(
+            channels,
+            {"phone": "+8801700000001", "email": self.donor_user.email},
+        )
         with self.assertRaises(PermissionDenied):
             get_disclosed_contact_channels(
                 recipient=self.other_user,
@@ -430,10 +449,10 @@ class ContactRequestServiceTests(TestCase):
                 recipient=self.recipient,
                 connection_id=connection.pk,
             ),
-            {},
+            {"phone": "+8801700000001"},
         )
 
-    def test_phone_disclosure_uses_current_ledger_consent_and_verified_phone(self):
+    def test_phone_disclosure_requires_current_consent_and_verified_phone(self):
         self.donor_user.email = None
         self.donor_user.email_verified_at = None
         self.donor_user.phone_e164 = "+8801700000000"
@@ -448,10 +467,28 @@ class ContactRequestServiceTests(TestCase):
             ]
         )
         contact_request = self.create()
-        connection = self.accept(contact_request)
+        # Pending request never discloses phone.
+        self.client.force_login(self.recipient)
+        pending_resp = self.client.get(
+            reverse("connections:outgoing_detail", args=[contact_request.pk])
+        )
+        self.assertNotContains(pending_resp, "+8801700000000")
 
-        self.donor.share_phone_after_accept = False
-        self.donor.save(update_fields=["share_phone_after_accept", "updated_at"])
+        # Acceptance opens chat but does not itself grant phone disclosure.
+        self.client.force_login(self.donor_user)
+        incoming_resp = self.client.get(
+            reverse("connections:incoming_detail", args=[contact_request.pk])
+        )
+        self.assertContains(incoming_resp, "Phone sharing is optional")
+
+        connection = self.accept(contact_request)
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {},
+        )
         record_consent(
             user=self.donor_user,
             consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
@@ -465,12 +502,26 @@ class ContactRequestServiceTests(TestCase):
             ),
             {"phone": "+8801700000000"},
         )
+        self.client.force_login(self.recipient)
+        detail_resp = self.client.get(
+            reverse("connection_detail", args=[connection.pk])
+        )
+        self.assertContains(detail_resp, 'href="tel:+8801700000000"')
+        self.assertContains(detail_resp, "Open chat")
 
         record_consent(
             user=self.donor_user,
             consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
             policy_version="draft-1",
             granted=False,
+        )
+        ConsentRecord.objects.create(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+            captured_at=timezone.now() - timedelta(days=1),
+            source="WEB",
         )
         self.assertEqual(
             get_disclosed_contact_channels(
@@ -479,13 +530,19 @@ class ContactRequestServiceTests(TestCase):
             ),
             {},
         )
-
-        record_consent(
-            user=self.donor_user,
-            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
-            policy_version="draft-1",
-            granted=True,
+        self.assertNotContains(
+            self.client.get(reverse("connection_detail", args=[connection.pk])),
+            "+8801700000000",
         )
+
+        # Unrelated user cannot access disclosed phone.
+        self.client.force_login(self.other_user)
+        self.assertEqual(
+            self.client.get(reverse("connection_detail", args=[connection.pk])).status_code,
+            404,
+        )
+
+        # Unverified phone is never disclosed.
         self.donor_user.phone_verified_at = None
         self.donor_user.save(update_fields=["phone_verified_at", "updated_at"])
         self.assertEqual(
@@ -495,6 +552,27 @@ class ContactRequestServiceTests(TestCase):
             ),
             {},
         )
+        # An unverified donor may accept and use chat, but cannot disclose a phone.
+        cr2 = self.create()
+        connection2 = self.accept(cr2)
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection2.pk,
+            ),
+            {},
+        )
+
+    def test_declined_connection_never_discloses_phone(self):
+        cr = self.create()
+        transition_contact_request(
+            user=self.donor_user,
+            contact_request_id=cr.pk,
+            target_status=ContactRequestStatus.DECLINED,
+        )
+        self.client.force_login(self.recipient)
+        resp = self.client.get(reverse("connections:outgoing_detail", args=[cr.pk]))
+        self.assertNotContains(resp, "+8801700000001")
 
     def test_acceptance_creates_unique_conversation_for_both_participants(self):
         contact_request = self.create()
@@ -554,6 +632,19 @@ class ContactRequestServiceTests(TestCase):
                 connection_id=connection.pk,
             ),
             {},
+        )
+        record_consent(
+            user=self.donor_user,
+            consent_type=ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+            policy_version="draft-1",
+            granted=True,
+        )
+        self.assertEqual(
+            get_disclosed_contact_channels(
+                recipient=self.recipient,
+                connection_id=connection.pk,
+            ),
+            {"phone": "+8801700000017"},
         )
         message = send_conversation_message(
             user=self.recipient,
@@ -1347,7 +1438,9 @@ class GeoContactRequestFlowTests(TestCase):
         )
         self.donor_user.account_status = AccountStatus.ACTIVE
         self.donor_user.email_verified_at = timezone.now()
-        self.donor_user.save(update_fields=["account_status", "email_verified_at"])
+        self.donor_user.phone_e164 = "+8801700000002"
+        self.donor_user.phone_verified_at = timezone.now()
+        self.donor_user.save(update_fields=["account_status", "email_verified_at", "phone_e164", "phone_verified_at"])
 
         self.other_user = User.objects.create_user(
             email="geo-other@example.test",
@@ -1619,7 +1712,9 @@ class IntegrityAndIncrementalChatTests(TestCase):
         )
         self.donor_user.account_status = AccountStatus.ACTIVE
         self.donor_user.email_verified_at = timezone.now()
-        self.donor_user.save(update_fields=["account_status", "email_verified_at"])
+        self.donor_user.phone_e164 = "+8801700000003"
+        self.donor_user.phone_verified_at = timezone.now()
+        self.donor_user.save(update_fields=["account_status", "email_verified_at", "phone_e164", "phone_verified_at"])
 
         from apps.donors.models import DonorAreaLocationSource
 
@@ -1771,8 +1866,11 @@ class IntegrityAndIncrementalChatTests(TestCase):
         detail_url = reverse("connection_detail", kwargs={"connection_id": conn.pk})
         detail_before = self.client.get(detail_url)
         self.assertEqual(detail_before.status_code, 200)
-        self.assertContains(detail_before, "Verified request area")
+        self.assertContains(detail_before, "Request area not specified")
         self.assertNotContains(detail_before, self.donor_user.email)
+        self.assertNotContains(detail_before, "Mirpur Demo Area")
+        self.assertNotContains(detail_before, "MAP_PIN")
+        self.assertNotContains(detail_before, "Area Type")
 
         # Grant email sharing consent + profile preference -> email becomes visible on connection_detail.
         self.donor_profile.share_email_after_accept = True

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.urls import reverse
 
 
 @pytest.mark.django_db
@@ -71,13 +72,14 @@ def test_seed_local_demo_is_idempotent_and_safe(client):
     # Demo user can authenticate with the configured demo password.
     assert client.login(username="local_demo_user_0001@example.com", password="DemoLoginPass!2026")
 
-    # Geographic search works on seeded synthetic donors.
-    nearby = DonorProfile.objects.discoverable_near(
-        latitude=23.8041,
-        longitude=90.3667,
-        radius_km=10.0,
+    # Nearby matching stays disabled until the documented boundary approval is satisfied.
+    nearby = client.get(
+        reverse("donors:search"),
+        {"latitude": "23.8041", "longitude": "90.3667", "radius_km": "10"},
     )
-    assert len(nearby) > 0
+    assert nearby.context["invalid_filters"]
+    assert nearby.context["page_obj"].paginator.count == 0
+    assert "23.8041" not in nearby.content.decode()
 
     # Second run must be completely idempotent.
     out2 = StringIO()
@@ -194,13 +196,19 @@ def test_dhaka_chat_demo_dry_run_and_full_approval_to_chat_workflow(client):
     unrelated = User.objects.get(email="dhaka_area_donor_01@example.com")
     assert User.objects.filter(email__startswith="dhaka_area_donor_").count() == 10
 
-    # Geographic discovery finds Dhaka B+ donors near Mirpur.
-    nearby_b_plus = DonorProfile.objects.filter(blood_group=BloodGroup.B_POSITIVE).discoverable_near(
-        latitude=23.8041,
-        longitude=90.3667,
-        radius_km=10.0,
+    # A coordinate query cannot discover map-only seed profiles before approval.
+    nearby_b_plus = client.get(
+        reverse("donors:search"),
+        {
+            "blood_group": BloodGroup.B_POSITIVE,
+            "latitude": "23.8041",
+            "longitude": "90.3667",
+            "radius_km": "10",
+        },
     )
-    assert any(p.user_id == donor_user.pk for p in nearby_b_plus)
+    assert nearby_b_plus.context["invalid_filters"]
+    assert nearby_b_plus.context["page_obj"].paginator.count == 0
+    assert donor_user.display_name not in nearby_b_plus.content.decode()
 
     # Requester owns an eligible OPEN blood request; ContactRequest is PENDING; no Connection/Conversation yet.
     dhaka_req = BloodRequest.objects.get(requester=requester, status=BloodRequestStatus.OPEN)

@@ -15,7 +15,8 @@ from django.db.models import Exists, OuterRef
 from django.template import loader
 
 from apps.accounts.managers import UserManager
-from apps.accounts.models import AccountStatus, User, validate_phone_e164
+from apps.accounts.models import AccountStatus, User
+from apps.accounts.phone_numbers import normalize_and_validate_phone
 
 
 class RegistrationForm(forms.Form):
@@ -31,8 +32,8 @@ class RegistrationForm(forms.Form):
         required=False,
         max_length=24,
         label="Phone number",
-        help_text="Bangladesh numbers may be entered as 01XXXXXXXXX or +8801XXXXXXXXX.",
-        widget=forms.TextInput(attrs={"inputmode": "tel", "autocomplete": "tel", "placeholder": "+880"}),
+        help_text="Bangladesh mobile: 01XXXXXXXXX (normalized to +8801XXXXXXXXX).",
+        widget=forms.TextInput(attrs={"inputmode": "tel", "autocomplete": "tel", "placeholder": "01XXXXXXXXX"}),
     )
     password1 = forms.CharField(
         label="Password", strip=False, max_length=128, widget=forms.PasswordInput
@@ -67,7 +68,7 @@ class RegistrationForm(forms.Form):
         self.fields["phone_e164"].widget.attrs.update({
             "autocomplete": "tel",
             "inputmode": "tel",
-            "placeholder": "+8801XXXXXXXXX",
+            "placeholder": "01XXXXXXXXX",
         })
         self.fields["password1"].widget.attrs.update({
             "autocomplete": "new-password",
@@ -80,10 +81,7 @@ class RegistrationForm(forms.Form):
         return UserManager.normalize_email_identifier(self.cleaned_data.get("email"))
 
     def clean_phone_e164(self):
-        phone = UserManager.normalize_phone_identifier(self.cleaned_data.get("phone_e164"))
-        if phone:
-            validate_phone_e164(phone)
-        return phone
+        return normalize_and_validate_phone(self.cleaned_data.get("phone_e164"))
 
     def clean(self):
         cleaned_data = super().clean()
@@ -228,9 +226,7 @@ def normalize_verification_identifier(identifier: str) -> str:
     if "@" in identifier:
         validate_email(identifier)
         return UserManager.normalize_email_identifier(identifier)
-    phone = UserManager.normalize_phone_identifier(identifier)
-    validate_phone_e164(phone)
-    return phone
+    return normalize_and_validate_phone(identifier)
 
 
 class VerificationIdentifierForm(forms.Form):
@@ -251,9 +247,7 @@ class PhoneResetIdentifierForm(forms.Form):
     )
 
     def clean_phone_e164(self):
-        phone = UserManager.normalize_phone_identifier(self.cleaned_data["phone_e164"])
-        validate_phone_e164(phone)
-        return phone
+        return normalize_and_validate_phone(self.cleaned_data["phone_e164"])
 
 
 class VerificationCodeForm(forms.Form):
@@ -300,9 +294,7 @@ class PhoneResetCodeForm(forms.Form):
     )
 
     def clean_phone_e164(self):
-        phone = UserManager.normalize_phone_identifier(self.cleaned_data["phone_e164"])
-        validate_phone_e164(phone)
-        return phone
+        return normalize_and_validate_phone(self.cleaned_data["phone_e164"])
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -330,9 +322,7 @@ class SecondaryPhoneForm(forms.Form):
     )
 
     def clean_phone_e164(self):
-        phone = UserManager.normalize_phone_identifier(self.cleaned_data["phone_e164"])
-        validate_phone_e164(phone)
-        return phone
+        return normalize_and_validate_phone(self.cleaned_data["phone_e164"])
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -341,7 +331,7 @@ class SecondaryPhoneForm(forms.Form):
                 "class": "form-control",
                 "inputmode": "tel",
                 "autocomplete": "tel",
-                "placeholder": "+8801XXXXXXXXX",
+                "placeholder": "01XXXXXXXXX",
             }
         )
 

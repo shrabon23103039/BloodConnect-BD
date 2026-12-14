@@ -8,3 +8,6 @@ django-filter==26.2
 drf-spectacular==0.30.0
 gunicorn==26.2.0; sys_platform != "win32"
 whitenoise==6.12.0
+channels==4.3.2
+channels-redis==4.3.0
+daphne==4.2.3

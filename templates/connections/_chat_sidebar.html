@@ -1,0 +1,86 @@
+<aside class="chat-workspace__list-panel" aria-labelledby="chat-sidebar-heading" data-chat-sidebar>
+  <div class="chat-workspace__list-header">
+    <div class="chat-workspace__list-title-row">
+      <h1 id="chat-sidebar-heading">Chats</h1>
+      {% if conversations %}
+      <span class="chat-workspace__count-pill">{{ conversations|length }}</span>
+      {% endif %}
+    </div>
+
+    {% if conversations %}
+    <div class="chat-workspace__search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg>
+      <label class="visually-hidden" for="chat-sidebar-search">Search conversations</label>
+      <input id="chat-sidebar-search" type="search" placeholder="Search Messenger" autocomplete="off" data-chat-search>
+    </div>
+
+    <div class="chat-workspace__filters" role="tablist" aria-label="Filter conversations">
+      <button type="button" class="chat-workspace__filter-tab is-active" role="tab" aria-selected="true" data-chat-filter="all">All</button>
+      <button type="button" class="chat-workspace__filter-tab" role="tab" aria-selected="false" data-chat-filter="unread">Unread</button>
+      <button type="button" class="chat-workspace__filter-tab" role="tab" aria-selected="false" data-chat-filter="active">Active</button>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if conversations %}
+  <ul class="connection-inbox__list" data-chat-list>
+    {% for conv in conversations %}
+    <li class="connection-inbox__item{% if active_connection_id == conv.connection_id %} is-selected{% endif %}"
+        data-chat-item
+        data-chat-connection-id="{{ conv.connection_id }}"
+        data-chat-state="{% if conv.is_active_chat %}active{% else %}completed{% endif %}"
+        data-chat-unread-count="{{ conv.unread_notification_count|default:0 }}"
+        data-chat-search-text="{% if conv.connection.contact_request.recipient_id == user.pk %}{{ conv.connection.contact_request.donor_profile.user.display_name|default:'Conversation participant'|lower }}{% else %}{{ conv.connection.contact_request.recipient.display_name|default:'Conversation participant'|lower }}{% endif %} {{ conv.connection.contact_request.blood_request.get_blood_group_display|lower }} {{ conv.latest_message_body|default:''|lower }}">
+      <a class="connection-inbox__link"
+         href="{% url 'connection_conversation' conv.connection_id %}"
+         {% if active_connection_id == conv.connection_id %}aria-current="page"{% endif %}
+         aria-label="{% if conv.connection.contact_request.recipient_id == user.pk %}Open chat with {{ conv.connection.contact_request.donor_profile.user.display_name|default:'Conversation participant' }}{% else %}Open chat with {{ conv.connection.contact_request.recipient.display_name|default:'Conversation participant' }}{% endif %}">
+        <span class="connection-inbox__avatar" aria-hidden="true">
+          {% if conv.connection.contact_request.recipient_id == user.pk %}
+            {{ conv.connection.contact_request.donor_profile.user.display_name|default:"C"|slice:":1"|upper }}
+          {% else %}
+            {{ conv.connection.contact_request.recipient.display_name|default:"C"|slice:":1"|upper }}
+          {% endif %}
+          {% if conv.is_active_chat %}<span class="connection-inbox__online-dot"></span>{% endif %}
+        </span>
+        <div class="connection-inbox__content">
+          <div class="connection-inbox__top-row">
+            <h2>
+              {% if conv.connection.contact_request.recipient_id == user.pk %}
+                {{ conv.connection.contact_request.donor_profile.user.display_name|default:"Conversation participant" }}
+              {% else %}
+                {{ conv.connection.contact_request.recipient.display_name|default:"Conversation participant" }}
+              {% endif %}
+            </h2>
+            {% if conv.latest_message_at %}
+            <time datetime="{{ conv.latest_message_at|date:'c' }}" data-chat-time>{{ conv.latest_message_at|date:"M j, g:i A" }}</time>
+            {% else %}
+            <time datetime="{{ conv.created_at|date:'c' }}" data-chat-time>{{ conv.created_at|date:"M j" }}</time>
+            {% endif %}
+          </div>
+          <div class="connection-inbox__bottom-row">
+            <p class="connection-inbox__preview-text" data-chat-preview>
+              {% if conv.latest_message_body %}Latest: {{ conv.latest_message_body|truncatechars:64 }}{% else %}Blood group: {{ conv.connection.contact_request.blood_request.get_blood_group_display }}{% endif %}
+            </p>
+            <span class="connection-inbox__unread"
+                  data-chat-unread
+                  {% if not conv.unread_notification_count %}hidden{% endif %}
+                  aria-label="{{ conv.unread_notification_count }} unread message notifications">
+              {{ conv.unread_notification_count|default:0 }}
+            </span>
+          </div>
+          <p class="connection-inbox__blood-meta">Blood group: {{ conv.connection.contact_request.blood_request.get_blood_group_display }}</p>
+        </div>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="chat-workspace__filter-empty" data-chat-filter-empty hidden>No matching conversations.</p>
+  {% else %}
+  <div class="chat-workspace__list-empty" aria-labelledby="connection-inbox-empty-heading">
+    <h2 id="connection-inbox-empty-heading">No conversations yet</h2>
+    <p>Chats appear here after a donor accepts your contact request.</p>
+    <a class="btn btn-outline-brand btn-sm" href="{% url 'requests:list' %}">Review your requests</a>
+  </div>
+  {% endif %}
+</aside>

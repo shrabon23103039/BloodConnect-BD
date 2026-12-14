@@ -50,9 +50,9 @@ def _ip_in_trusted_proxies(address: str, trusted_proxies) -> bool:
     return False
 
 
-def client_ip_from_request(request) -> str:
-    """Return client IP, honoring X-Forwarded-For only when REMOTE_ADDR is a trusted proxy."""
-    remote_address = (request.META.get("REMOTE_ADDR") or "").strip()
+def client_ip_from_address(remote_address: str, forwarded_for: str = "") -> str:
+    """Return client IP, trusting forwarded hops only from configured proxies."""
+    remote_address = (remote_address or "").strip()
     if not remote_address:
         return "unknown"
 
@@ -60,7 +60,7 @@ def client_ip_from_request(request) -> str:
     if not trusted_proxies or not _ip_in_trusted_proxies(remote_address, trusted_proxies):
         return remote_address
 
-    forwarded_for = (request.META.get("HTTP_X_FORWARDED_FOR") or "").strip()
+    forwarded_for = (forwarded_for or "").strip()
     if not forwarded_for:
         return remote_address
 
@@ -73,6 +73,14 @@ def client_ip_from_request(request) -> str:
         if not _ip_in_trusted_proxies(hop, trusted_proxies):
             return hop
     return remote_address
+
+
+def client_ip_from_request(request) -> str:
+    """Return client IP, honoring X-Forwarded-For only when REMOTE_ADDR is a trusted proxy."""
+    return client_ip_from_address(
+        request.META.get("REMOTE_ADDR") or "",
+        request.META.get("HTTP_X_FORWARDED_FOR") or "",
+    )
 
 
 def limited_by_ip(

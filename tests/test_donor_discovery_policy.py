@@ -145,6 +145,9 @@ class DonorDiscoveryPolicyTests(TestCase):
         self.assertFalse(DonorProfile.objects.discoverable().exists())
 
     def test_owner_visibility_and_availability_controls_record_current_consent(self):
+        self.user.phone_e164 = "+8801700000050"
+        self.user.phone_verified_at = timezone.now()
+        self.user.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         client = self.client
         client.force_login(self.user)
         response = client.post(

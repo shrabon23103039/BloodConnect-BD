@@ -20,7 +20,7 @@ Web / Mobile clients
         |
  Nginx / Load Balancer
         |
- Django + Gunicorn replicas
+ Django + Daphne (ASGI) replicas
         |
    +----+------------------+
    |                       |
@@ -63,7 +63,7 @@ Production secrets must be stored in a secret manager or protected deployment en
 6. Run `python manage.py check --deploy`.
 7. Run migrations in a controlled release step.
 8. Collect static files.
-9. Start Gunicorn web processes and Celery workers.
+9. Start Daphne ASGI web processes (`daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application`, or `sh scripts/render_start.sh` on Render) and Celery workers.
 10. Start one Celery beat process for configured periodic tasks.
 11. Verify liveness/readiness endpoints, including PostgreSQL and Redis separately.
 12. Run smoke tests.
@@ -73,7 +73,7 @@ Production secrets must be stored in a secret manager or protected deployment en
 
 ### Runtime image data boundary
 
-The Dockerfile's `COPY . /app` includes the build context after `.dockerignore` filtering. `/data/locations/` is excluded from that context, so the unreconciled candidate snapshot and its accompanying attribution/license files are not present in the runtime image. The attribution and CC BY 4.0 license files remain in the repository. No application runtime code requires these source files; `load_locations` accepts an operator-supplied `--file` and must only be used after source review and explicit authorization. Do not treat the candidate as approved or activate it because it exists in the repository.
+The Dockerfile's `COPY . /app` includes the build context after `.dockerignore` filtering. `.env`, secrets, `backups/`, `data/demo/`, private AI instructions, and internal/academic/audit documents are excluded from the build context, while `.env.example`, requirements, application source, migrations, templates, static assets, and `data/locations/` remain available. `load_locations` accepts an operator-supplied `--file` and must only be used after source review and explicit authorization. Do not treat any bundled snapshot as approved or activate it without review.
 
 The application uses the `REDIS_URL` Redis URL with logical database 0 for Django's shared cache and database 1 for the Celery broker. Use `redis://` only for trusted local networks; production settings require `rediss://` so cache and broker traffic use TLS. Local development and isolated tests may continue to use `redis://` where configured. Do not expose broker URLs or credentials in logs. Run the worker with `celery -A config worker` and a single beat scheduler with `celery -A config beat`; Windows development may use `--pool=solo`. Notification rows remain durable and visible in PostgreSQL if enqueueing is temporarily unavailable; Celery beat redrives pending rows in bounded batches.
 

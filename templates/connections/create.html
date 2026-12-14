@@ -5,7 +5,7 @@
   {% include "requests/_workspace_tabs.html" %}
   <p class="eyebrow">Contact request</p>
   <h1>Ask a potential donor to connect</h1>
-  <p>The donor chooses whether to accept. Their phone number and email stay private unless they accept and have chosen to share a channel.</p>
+  <p>The donor chooses whether to accept. If they accept, you will be able to reach them via internal chat and their verified phone number.</p>
   {% if not form.fields.blood_request.queryset.exists %}
     <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
       <span>You need an open, non-expired blood request before sending a contact request.</span>

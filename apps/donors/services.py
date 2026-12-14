@@ -11,6 +11,7 @@ from apps.donors.models import (
     AvailabilityStatus,
     DonorProfile,
     DonorProfileStatus,
+    PreferredContactMethod,
 )
 from apps.governance.models import (
     ConsentSource,
@@ -30,24 +31,27 @@ def _lock_active_owner(user):
 
 
 def has_current_contact_consent(*, profile, channel):
-    """Check current ledger consent and verified contact data, not disclosure authorization."""
+    """Return whether the donor's verified contact channel can be disclosed on an accepted connection."""
     if channel == "phone":
-        consent_type = ConsentType.PHONE_SHARE_AFTER_ACCEPT
-        identifier = profile.user.phone_e164
-        verified_at = profile.user.phone_verified_at
-    elif channel == "email":
+        return bool(
+            profile.user.phone_e164
+            and profile.user.phone_verified_at
+            and current_consent_state(profile.user).get(
+                ConsentType.PHONE_SHARE_AFTER_ACCEPT,
+                False,
+            )
+        )
+    if channel == "email":
         if not profile.share_email_after_accept:
             return False
-        consent_type = ConsentType.EMAIL_SHARE_AFTER_ACCEPT
-        identifier = profile.user.email
-        verified_at = profile.user.email_verified_at
-    else:
-        return False
-    return bool(
-        identifier
-        and verified_at
-        and current_consent_state(profile.user).get(consent_type, False)
-    )
+        return bool(
+            profile.user.email
+            and profile.user.email_verified_at
+            and current_consent_state(profile.user).get(
+                ConsentType.EMAIL_SHARE_AFTER_ACCEPT, False
+            )
+        )
+    return False
 
 
 @transaction.atomic
@@ -72,6 +76,13 @@ def save_donor_profile(*, user, profile, values, consent_fields):
         "last_donation_date",
     ):
         setattr(profile, field, values[field])
+    if (
+        profile.preferred_contact_method == PreferredContactMethod.PHONE_AFTER_ACCEPT
+        and not (locked_user.phone_e164 and locked_user.phone_verified_at)
+    ):
+        raise ValidationError(
+            {"preferred_contact_method": "A verified phone number is required for this contact method."}
+        )
 
     has_donation_area = (
         values.get("donation_area_latitude") is not None
@@ -136,17 +147,8 @@ def save_donor_profile(*, user, profile, values, consent_fields):
             raise ValidationError({field: "Only a verified contact method can be shared."})
         setattr(profile, field, granted)
 
-    if "phone_share_after_accept" in consent_fields:
-        if bool(values.get("phone_share_after_accept")) and (
-            not locked_user.phone_e164 or not locked_user.phone_verified_at
-        ):
-            raise ValidationError(
-                {"phone_share_after_accept": "Only a verified contact method can be shared."}
-            )
-
     profile.save()
     for field, consent_type in (
-        ("phone_share_after_accept", ConsentType.PHONE_SHARE_AFTER_ACCEPT),
         ("share_email_after_accept", ConsentType.EMAIL_SHARE_AFTER_ACCEPT),
         ("visibility_enabled", ConsentType.DONOR_DISCOVERY),
         ("store_donation_area", ConsentType.DONOR_AREA_STORAGE),

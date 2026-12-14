@@ -1,20 +1,191 @@
 {% extends "base.html" %}
-{% block title %}Accepted connection · BloodConnect BD{% endblock %}
+{% load static %}
+{% block title %}Accepted Connection · BloodConnect BD{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/accepted_connection.css' %}">
+{% endblock %}
 {% block content %}
-<section class="section"><div class="container reading-width">
-  {% include "requests/_workspace_tabs.html" %}
-  <p class="eyebrow">Accepted connection</p>
-  <h1>{{ connection.contact_request.donor_profile.public_alias|default:"Blood donor" }}</h1>
-  <p>Contact request accepted. Acceptance does not mean a donation occurred or that a donor is medically eligible. Coordinate through an authorized healthcare facility.</p>
-  <div class="card card-body">
-    <h2 class="h5">Donor-approved contact methods</h2>
-    {% if channels.phone %}<p><strong>Phone:</strong> <a href="tel:{{ channels.phone }}">{{ channels.phone }}</a></p>{% endif %}
-    {% if channels.email %}<p><strong>Email:</strong> <a href="mailto:{{ channels.email }}">{{ channels.email }}</a></p>{% endif %}
-    {% if not channels %}<p class="mb-0">The donor has not enabled a verified phone or email for sharing on this connection.</p>{% endif %}
+<section class="ac-page" aria-labelledby="ac-donor-heading">
+  <div class="ac-grid">
+    <div class="ac-col-main">
+      <a class="ac-back-btn" href="{% url 'requests:list' %}">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14.5 5-7 7 7 7M8 12h12"/></svg>
+        Back to Requests
+      </a>
+
+      <header class="ac-hero">
+        <span class="ac-status-badge">
+          <span class="ac-status-badge-dot" aria-hidden="true"></span>
+          Accepted Connection
+        </span>
+        <h1 class="ac-donor-title" id="ac-donor-heading">
+          {{ connection.contact_request.donor_profile.public_alias|default:"Blood donor" }}
+        </h1>
+        <p class="ac-donor-location">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2.2"/></svg>
+          <span>
+            {% if connection.contact_request.blood_request.district %}
+              {{ connection.contact_request.blood_request.district.name_en }}, {{ connection.contact_request.blood_request.division.name_en }}
+            {% else %}
+              Request area not specified
+            {% endif %}
+          </span>
+        </p>
+        <p class="ac-hero-desc">
+          Your contact request has been accepted. You can now coordinate with the donor directly to proceed with the blood donation.
+        </p>
+      </header>
+
+      <section class="ac-card" aria-labelledby="ac-contact-methods-heading">
+        <div class="ac-card-head">
+          <span class="ac-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.4 2.1L8.1 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.6 1.9Z"/></svg>
+          </span>
+          <div>
+            <h2 class="ac-card-title" id="ac-contact-methods-heading">Contact Methods</h2>
+            <p class="ac-card-subtitle">Choose a method to communicate with this donor.</p>
+          </div>
+        </div>
+
+        <p class="ac-notice">
+          Please communicate respectfully and coordinate through an authorized healthcare facility. Acceptance does not confirm medical eligibility.
+        </p>
+
+        <div class="ac-actions">
+          <a class="ac-btn ac-btn--primary" href="{% url 'connection_conversation' connection_id=connection.pk %}">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Open chat
+          </a>
+          {% if channels.phone %}
+          <a class="ac-btn ac-btn--secondary" href="tel:{{ channels.phone }}">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.4 2.1L8.1 10a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.9.6 2.9.7a2 2 0 0 1 1.6 1.9Z"/></svg>
+            Call Donor
+          </a>
+          {% endif %}
+        </div>
+
+        <div class="ac-phone-meta">
+          {% if channels.phone %}
+            <span><strong>Verified phone:</strong> <a class="ac-phone-link" href="tel:{{ channels.phone }}">{{ channels.phone }}</a></span>
+          {% else %}
+            <span>No verified phone number is available for this connection.</span>
+          {% endif %}
+          {% if channels.email %}
+            <span><strong>Email:</strong> <a class="ac-phone-link" href="mailto:{{ channels.email }}">{{ channels.email }}</a></span>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="ac-card" aria-labelledby="ac-request-details-heading">
+        <div class="ac-card-head">
+          <span class="ac-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 2.7 6.5 9.2a7 7 0 1 0 11 0L12 2.7Z"/></svg>
+          </span>
+          <div>
+            <h2 class="ac-card-title" id="ac-request-details-heading">Request Details</h2>
+            <p class="ac-card-subtitle">Summary of the blood request linked to this connection.</p>
+          </div>
+        </div>
+
+        <dl class="ac-details-grid">
+          <div class="ac-detail-item">
+            <dt>Blood Group</dt>
+            <dd><span class="ac-blood-pill">{{ connection.contact_request.blood_request.get_blood_group_display }}</span></dd>
+          </div>
+          <div class="ac-detail-item">
+            <dt>Donation Area</dt>
+            <dd>
+              {% if connection.contact_request.blood_request.district %}
+                {{ connection.contact_request.blood_request.district.name_en }}, {{ connection.contact_request.blood_request.division.name_en }}
+              {% else %}
+                Request area not specified
+              {% endif %}
+            </dd>
+          </div>
+          <div class="ac-detail-item">
+            <dt>Requested On</dt>
+            <dd>{{ connection.contact_request.created_at|date:"M d, Y · H:i" }}</dd>
+          </div>
+          <div class="ac-detail-item">
+            <dt>Status</dt>
+            <dd>{{ connection.get_status_display }}</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+
+    <aside class="ac-col-side" aria-label="Connection status and guidance">
+      <section class="ac-card" aria-labelledby="ac-status-heading">
+        <div class="ac-card-head">
+          <span class="ac-card-icon ac-card-icon--green" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="m9 11 3 3L22 4"/></svg>
+          </span>
+          <div>
+            <h2 class="ac-card-title" id="ac-status-heading">Connection Status</h2>
+            <p class="ac-card-subtitle">Coordination milestones for this request.</p>
+          </div>
+        </div>
+
+        <div class="ac-timeline">
+          <div class="ac-timeline-row">
+            <span class="ac-timeline-label">Request Sent</span>
+            <span class="ac-timeline-value">{{ connection.contact_request.created_at|date:"M d, Y · H:i" }}</span>
+          </div>
+          <div class="ac-timeline-row">
+            <span class="ac-timeline-label">Accepted by Donor</span>
+            <span class="ac-timeline-value">
+              {% if connection.contact_request.responded_at %}
+                {{ connection.contact_request.responded_at|date:"M d, Y · H:i" }}
+              {% else %}
+                {{ connection.created_at|date:"M d, Y · H:i" }}
+              {% endif %}
+            </span>
+          </div>
+        </div>
+
+        <div class="ac-ready-panel" role="status">
+          <span class="ac-status-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+          </span>
+          <span>You can now contact the donor.</span>
+        </div>
+      </section>
+
+      <section class="ac-card" aria-labelledby="ac-notes-heading">
+        <div class="ac-card-head">
+          <span class="ac-card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+          </span>
+          <div>
+            <h2 class="ac-card-title" id="ac-notes-heading">Important Notes</h2>
+            <p class="ac-card-subtitle">Guidelines for safe donor coordination.</p>
+          </div>
+        </div>
+
+        <ul class="ac-notes-list">
+          <li>Donor phone sharing requires current consent and acceptance.</li>
+          <li>Coordinate a suitable time and nearby location.</li>
+          <li>Respect donor availability and privacy.</li>
+          <li>Report any issue to the support team if needed.</li>
+        </ul>
+      </section>
+
+      <section class="ac-card ac-help-card" aria-labelledby="ac-help-heading">
+        <div class="ac-help-lead">
+          <span class="ac-help-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></svg>
+          </span>
+          <div>
+            <h2 class="ac-card-title" id="ac-help-heading">Need Help?</h2>
+            <p class="ac-card-subtitle">Review your request or safety guidance.</p>
+          </div>
+        </div>
+        <div class="ac-help-links">
+          <a class="ac-help-link" href="{% url 'connections:outgoing_detail' connection.contact_request_id %}">Back to Contact Requests</a>
+          <a class="ac-help-link" href="{% url 'safety' %}">Help &amp; Safety</a>
+        </div>
+      </section>
+    </aside>
   </div>
-  <h2 class="h5 mt-4">Request details</h2>
-  <p>{{ connection.contact_request.blood_request.get_blood_group_display }} · {% if connection.contact_request.blood_request.district %}{{ connection.contact_request.blood_request.district.name_en }}, {{ connection.contact_request.blood_request.division.name_en }}{% else %}Verified request area{% endif %}</p>
-  <a class="btn btn-brand mt-3" href="{% url 'connection_conversation' connection_id=connection.pk %}">Open chat</a>
-  <a class="btn btn-link" href="{% url 'connections:outgoing_detail' connection.contact_request_id %}">Back to contact request</a>
-</div></section>
+</section>
 {% endblock %}

@@ -498,6 +498,10 @@ def _ensure_contact_request(*, recipient, donor_profile, blood_request, expected
             if expected_status == ContactRequestStatus.CANCELLED
             else donor_profile.user
         )
+        if expected_status == ContactRequestStatus.ACCEPTED and not actor.phone_verified_at:
+            actor.phone_e164 = actor.phone_e164 or f"+88017000008{int(actor.pk.int % 90) + 10:02d}"
+            actor.phone_verified_at = now
+            actor.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         contact_request = transition_contact_request(
             user=actor,
             contact_request_id=contact_request.pk,

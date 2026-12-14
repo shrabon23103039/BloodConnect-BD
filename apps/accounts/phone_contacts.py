@@ -5,6 +5,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 
 from apps.accounts.models import AccountStatus, User
+from apps.accounts.phone_numbers import normalize_and_validate_phone
 from apps.governance.models import (
     ConsentSource,
     ConsentType,
@@ -19,6 +20,9 @@ class PhoneContactUnavailable(Exception):
 
 def prepare_secondary_phone(*, user, phone_e164: str) -> User:
     """Store an unverified phone on an eligible email account for OTP delivery."""
+    normalized_phone = normalize_and_validate_phone(phone_e164)
+    if not normalized_phone:
+        raise PhoneContactUnavailable("Enter a valid phone number.")
     with transaction.atomic():
         locked_user = User.objects.select_for_update().get(pk=user.pk)
         if (
@@ -31,12 +35,12 @@ def prepare_secondary_phone(*, user, phone_e164: str) -> User:
                 "An active verified email account without a verified phone is required."
             )
 
-        if User.objects.filter(phone_e164=phone_e164).exclude(pk=locked_user.pk).exists():
+        if User.objects.filter(phone_e164=normalized_phone).exclude(pk=locked_user.pk).exists():
             raise PhoneContactUnavailable
 
         try:
             with transaction.atomic():
-                locked_user.phone_e164 = phone_e164
+                locked_user.phone_e164 = normalized_phone
                 locked_user.phone_verified_at = None
                 locked_user.save(
                     update_fields=["phone_e164", "phone_verified_at", "updated_at"]

@@ -30,6 +30,7 @@ People seeking blood often depend on scattered contacts and informal networks. B
 - Donors can select a general donation area in their private profile using Google Maps Places/geocoding or a map pin, then confirm and separately consent to private storage. This selector does not request browser GPS or enable donor matching; profiles without supported administrative locations remain outside current search.
 - Request creation with a requester-confirmed Places/map area, editing, cancellation, closure, and expiry. Public listings show only the general-area label; exact request coordinates and Place IDs stay private.
 - Donor-controlled contact request acceptance or decline, with consent-gated disclosure.
+- Accepted-request text chat with participant authorization and rate-limited WebSocket sends; chat is not production-ready while retention and account-deletion policy remains unresolved.
 - In-app notifications, user reports and blocks, moderator workflows, and minimized audit events.
 - Aggregate operational metrics with small-count suppression.
 - Versioned Django REST Framework API under `/api/v1/` for current documented endpoints.
@@ -45,7 +46,7 @@ People seeking blood often depend on scattered contacts and informal networks. B
 | Background work/cache | Celery, Redis |
 | UI | Django templates, Bootstrap 5.3.8, custom CSS |
 | Local services | Docker Compose |
-| Production serving configuration | Gunicorn, WhiteNoise, proposed Render Blueprint |
+| Production serving configuration | Daphne ASGI, WhiteNoise, proposed Render Blueprint |
 | Tests and security checks | pytest, pytest-django, Playwright, Bandit, pip-audit |
 
 The versions shown are the repository's pinned development/runtime baseline, not a promise that a hosted deployment is running.
@@ -229,17 +230,17 @@ Showcase captures are generated from the actual templates and routes using synth
 - Local `.env`, generated credentials, databases, uploads, and backups are excluded from source control and Docker build context.
 - No official government, hospital, identity, or blood-bank integration is assumed.
 
-See [SECURITY.md](SECURITY.md), the [security requirements](docs/07_Security.md), and [data-governance policy](docs/11_Data_Governance.md) for details and reporting guidance.
+See [SECURITY.md](SECURITY.md) for security requirements and private vulnerability reporting guidance. Chat retention and account-deletion policy remain unresolved and block production use.
 
 ## Roadmap and current limitations
 
 - **Implemented locally:** core account, donor discovery/profile, blood request, contact consent, moderation, audit, aggregate operations, and documented API workflows.
 - **Data readiness:** an official reviewed Bangladesh location snapshot is not bundled. Donors can save a private, confirmed general area through the profile picker, but map-only profiles are not currently discoverable.
-- **Find Donor location-first UI:** the real `/app/` page includes blood-group chips, one editable address/place/hospital input, current-location action, map pin, optional radius and collapsed administrative filters. Nearby donor matching is not implemented; confirming a location or radius does not submit requester coordinates. Administrative GET search remains active.
+- **Find Donor location-first UI:** the real `/app/` page includes blood-group chips, one editable address/place/hospital input, current-location action, map pin, visual-only radius preview and collapsed administrative filters. Nearby donor matching is not implemented; confirming a location or radius does not submit requester coordinates, and coordinate/radius query requests are rejected. Administrative GET search remains active.
 - **Location demo:** `/location-demo/` remains available as a standalone demonstration and shares the location picker. Google Maps/Places/Geocoding load only when the development browser key is configured; this does not select a production matching provider. PostGIS is not configured and no Bangladesh boundary dataset has been approved or activated for coordinate matching.
 - **Provider readiness:** email verification can use the configured Django SMTP backend; local defaults to mock without a complete SMTP environment. No SMS verification adapter is configured.
 - **Release readiness:** Render configuration is prepared but has not been applied. Hosted health checks, deployment, restore, load testing, and release sign-off remain incomplete.
-- **Future work:** Flutter clients, organization workflows, authorized institutional integrations, and measured staging/recovery work are tracked in [the implementation plan](docs/06_Plan.md).
+- **Future work:** Flutter clients, organization workflows, authorized institutional integrations, and measured staging/recovery work remain deferred.
 
 This project is an academic MVP and local demonstration; it is not production-ready or a substitute for emergency or clinical services.
 

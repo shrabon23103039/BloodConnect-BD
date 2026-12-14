@@ -18,10 +18,11 @@ class InfrastructureConfigTests(SimpleTestCase):
             self.assertNotIn("profiles", services[name])
             self.assertIn("mem_limit", services[name])
 
-        # Production-like WSGI + reverse proxy services belong to 'infra' profile.
+        # Production-like ASGI + reverse proxy services belong to 'infra' profile.
         self.assertEqual(services["web-gunicorn"]["profiles"], ["infra"])
         self.assertEqual(services["nginx"]["profiles"], ["infra"])
-        self.assertIn("gunicorn", services["web-gunicorn"]["command"])
+        self.assertIn("daphne", services["web-gunicorn"]["command"])
+        self.assertIn("config.asgi:application", services["web-gunicorn"]["command"])
         self.assertIn("healthcheck", services["web-gunicorn"])
         self.assertIn("healthcheck", services["nginx"])
 
@@ -44,3 +45,13 @@ class InfrastructureConfigTests(SimpleTestCase):
         self.assertIn("client_max_body_size 10m;", nginx_conf)
         self.assertIn("location = /health/live/", nginx_conf)
         self.assertIn("location = /health/ready/", nginx_conf)
+        self.assertIn("location /ws/", nginx_conf)
+        self.assertIn("proxy_set_header Upgrade $http_upgrade;", nginx_conf)
+
+    def test_render_start_uses_asgi_server_for_websocket_routes(self):
+        start_script = (BASE_DIR / "scripts" / "render_start.sh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("exec daphne -b 0.0.0.0 -p \"${PORT}\" config.asgi:application", start_script)
+        self.assertNotIn("config.wsgi:application", start_script)
+        self.assertIn("dockerCommand: sh scripts/render_start.sh", (BASE_DIR / "render.yaml").read_text(encoding="utf-8"))

@@ -57,7 +57,9 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
     )
     donor_user.account_status = AccountStatus.ACTIVE
     donor_user.email_verified_at = timezone.now()
-    donor_user.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+    donor_user.phone_e164 = "+8801700000301"
+    donor_user.phone_verified_at = timezone.now()
+    donor_user.save(update_fields=["account_status", "email_verified_at", "phone_e164", "phone_verified_at", "updated_at"])
     donor = DonorProfile.objects.create(
         user=donor_user,
         blood_group=BloodGroup.O_POSITIVE,

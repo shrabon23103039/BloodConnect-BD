@@ -2,6 +2,7 @@
 .venv
 venv
 env
+node_modules
 __pycache__
 *.py[cod]
 .pytest_cache
@@ -9,6 +10,8 @@ __pycache__
 htmlcov
 .mypy_cache
 .ruff_cache
+
+# Secrets and local environment
 .env
 .env.*
 !.env.example
@@ -51,6 +54,9 @@ service-account*.json
 .npmrc
 .pypirc
 .pgpass
+
+# Local databases, backups, and SQL artifacts
+backups/
 *.sqlite3
 *.sqlite
 *.db
@@ -61,11 +67,60 @@ service-account*.json
 *.backup.sql
 *.dump.sql
 backup*.sql
+*.sql
 *.sql.gz
+
+# Private AI instructions, internal docs, audits, and runbooks
+AGENTS.md
+CLAUDE.md
+.cursorrules
+.cursor/
+AUTONOMOUS_IMPLEMENTATION.md
+docs/01_*.md
+docs/02_*.md
+docs/03_*.md
+docs/04_*.md
+docs/05_*.md
+docs/06_*.md
+docs/07_*.md
+docs/08_*.md
+docs/11_*.md
+docs/12_*.md
+docs/13_*.md
+docs/14_*.md
+docs/15_*.md
+docs/18_*.md
+docs/AGENT_BOOTSTRAP_PROMPT.md
+docs/AUTONOMOUS_*.md
+docs/BLOODCONNECT_*.md
+docs/BloodConnect_*.md
+docs/BRAND_*.md
+docs/DEMO_RUNBOOK.md
+docs/EXECUTION_STATE.md
+docs/FINAL_*.md
+docs/FREE_TIER_STAGING.md
+docs/LOAD_TESTING.md
+docs/LOCAL_INFRASTRUCTURE.md
+docs/OPERATIONAL_RUNBOOK.md
+docs/PRODUCTION_*.md
+docs/REFERENCES.md
+docs/STABILIZATION_REPORT.md
+docs/STAGING_*.md
+docs/UI_*.md
+docs/demo_screenshots/
+
+# Demo exports, caches, and test artifacts
+data/demo/
+*.xlsx
+*.csv
+tests/ui/diffs/
+
+# Editor, OS, and generated runtime artifacts
 .vscode
 .idea
+.DS_Store
+Thumbs.db
 media
 staticfiles
 *.log
 *.tmp
-/data/locations/

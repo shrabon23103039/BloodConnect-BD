@@ -5,4 +5,4 @@ set -eu
 if [ ! -f /app/staticfiles/staticfiles.json ]; then
   python manage.py collectstatic --noinput
 fi
-exec gunicorn config.wsgi:application --bind "0.0.0.0:${PORT}"
+exec daphne -b 0.0.0.0 -p "${PORT}" config.asgi:application

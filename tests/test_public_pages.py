@@ -93,4 +93,6 @@ class PublicPageTests(TestCase):
 
         self.assertIn("@media (min-width: 992px)", css)
         self.assertIn("@media (prefers-reduced-motion: reduce)", css)
-        self.assertIn("--color-primary-700: #9f1d20", css)
+        self.assertIn("--brand-crimson: #C8101E", css)
+        self.assertIn("--brand-burgundy: #650D18", css)
+        self.assertIn("--color-primary-700: var(--brand-crimson)", css)
