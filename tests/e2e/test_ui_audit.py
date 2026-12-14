@@ -14,9 +14,10 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from apps.accounts.models import AccountStatus
+from tests.e2e.throttle_helpers import clear_login_throttle
 from tests.ui.audit_config import (
     ACTIVE_NAVIGATION,
     PAGES,
@@ -39,6 +40,7 @@ SYNTHETIC_PASSWORD = "Synthetic-UI-Audit-Password!947"
 @pytest.mark.django_db(transaction=True)
 def test_read_only_ui_baseline(live_server, settings):
     """Visit actual route inventory at each requested width and record findings."""
+    clear_login_throttle()
     user = get_user_model().objects.create_user(
         email=SYNTHETIC_EMAIL,
         password=SYNTHETIC_PASSWORD,
@@ -106,7 +108,7 @@ def test_read_only_ui_baseline(live_server, settings):
         desktop_navigation = auth_page.get_by_role(
             "complementary", name="Application navigation"
         )
-        assert desktop_navigation.get_by_role("button", name="Sign out").is_visible()
+        expect(desktop_navigation.get_by_role("button", name="Sign out")).to_be_visible()
 
         for item in PAGES:
             target_url = reverse(item.url_name)

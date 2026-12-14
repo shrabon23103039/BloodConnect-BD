@@ -185,7 +185,7 @@ def test_chat_paginates_safely_sends_text_and_fits_mobile(live_server):
         expect(page.get_by_text(hostile_text, exact=True)).to_be_visible()
         assert page.locator("[data-chat-messages] img").count() == 0
         assert page.evaluate("window.chatPwned === undefined")
-        assert page.get_by_label("Your message").input_value() == ""
+        expect(page.get_by_label("Your message")).to_have_value("")
 
         for width in (360, 390, 1366):
             page.set_viewport_size({"width": width, "height": 900})

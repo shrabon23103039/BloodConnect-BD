@@ -6,7 +6,9 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.urls import reverse
 from django.utils import timezone
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
+
+from tests.e2e.throttle_helpers import clear_login_throttle
 
 from apps.accounts.models import AccountStatus
 from apps.accounts.verification import mock_verification_provider
@@ -34,6 +36,7 @@ DONOR_PASSWORD = "Synthetic-Donor-Password!947"
 
 @pytest.mark.django_db(transaction=True)
 def test_registration_search_contact_request_accept_flow(live_server, settings):
+    clear_login_throttle()
     settings.ALLOW_MOCK_VERIFICATION = True
     mock_verification_provider.clear()
     division = Location.objects.create(
@@ -126,7 +129,7 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         desktop_navigation = recipient_page.get_by_role(
             "complementary", name="Application navigation"
         )
-        assert desktop_navigation.get_by_role("button", name="Sign out").is_visible()
+        expect(desktop_navigation.get_by_role("button", name="Sign out")).to_be_visible()
 
         recipient_state = recipient_context.storage_state()
         recipient_context.close()

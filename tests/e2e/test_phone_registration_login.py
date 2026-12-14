@@ -1,11 +1,12 @@
-﻿"""Complete phone signup, mock verification, sign-in and sign-out in Chromium."""
+"""Complete phone signup, mock verification, sign-in and sign-out in Chromium."""
 
 import pytest
 from django.core.cache import cache
 from django.urls import reverse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from apps.accounts.verification import mock_verification_provider
+from tests.e2e.throttle_helpers import clear_login_throttle
 
 
 PHONE = "01700000855"
@@ -15,6 +16,7 @@ PASSWORD = "Synthetic-Phone-Signup!572"
 @pytest.mark.django_db(transaction=True)
 def test_phone_signup_verification_signin_and_signout(live_server):
     cache.clear()
+    clear_login_throttle()
     mock_verification_provider.clear()
     page_errors = []
     console_errors = []
@@ -71,8 +73,10 @@ def test_phone_signup_verification_signin_and_signout(live_server):
         page.locator("input[name='username']").fill(PHONE)
         page.locator("input[name='password']").fill(PASSWORD)
         page.get_by_role("button", name="Sign in").click()
-        assert page.url.endswith(reverse("home"))
-        assert page.get_by_role("heading", name="Welcome back, Synthetic Phone Signup.").is_visible()
+        expect(page).to_have_url(f"{live_server.url}{reverse('home')}")
+        expect(
+            page.get_by_role("heading", name="Welcome back, Synthetic Phone Signup.")
+        ).to_be_visible()
         page.get_by_role("button", name="Open navigation menu").click()
         navigation = page.get_by_role(
             "navigation", name="Mobile application navigation"
