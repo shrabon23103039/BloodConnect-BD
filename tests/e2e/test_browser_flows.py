@@ -201,7 +201,7 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         recipient_page.set_default_timeout(8_000)
         recipient_page.goto(contact_request_url)
         recipient_page.get_by_role("link", name="View accepted connection").click()
-        assert recipient_page.get_by_text(DONOR_EMAIL, exact=True).is_visible()
+        expect(recipient_page.get_by_text(DONOR_EMAIL, exact=True)).to_be_visible()
         recipient_context.close()
         browser.close()
 
