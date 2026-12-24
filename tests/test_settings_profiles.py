@@ -711,13 +711,27 @@ def test_google_maps_browser_key_supported_in_development_and_free_staging_witho
 def test_donor_search_passes_google_maps_key_when_configured_even_with_debug_false(client):
     from django.test import override_settings
     from django.urls import reverse
+    from apps.accounts.models import AccountStatus, User
+
+    user = User.objects.create_user(
+        email="maps-settings@example.test",
+        display_name="Maps Settings User",
+        password="StrongPassword123!",
+    )
+    user.account_status = AccountStatus.ACTIVE
+    user.save(update_fields=["account_status"])
 
     with override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY=""):
-        empty_resp = client.get(reverse("donors:search"))
+        search_resp = client.get(reverse("donors:search"))
+        assert search_resp.status_code == 200
+        assert b"data-google-maps-api-key" not in search_resp.content
+
+        client.force_login(user)
+        empty_resp = client.get(reverse("donors:profile"))
         assert empty_resp.status_code == 200
         assert b'data-google-maps-api-key=""' in empty_resp.content
 
     with override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-staging-maps-key"):
-        enabled_resp = client.get(reverse("donors:search"))
+        enabled_resp = client.get(reverse("donors:profile"))
         assert enabled_resp.status_code == 200
         assert b'data-google-maps-api-key="synthetic-staging-maps-key"' in enabled_resp.content

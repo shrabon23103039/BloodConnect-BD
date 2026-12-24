@@ -234,7 +234,7 @@ def test_read_only_ui_baseline(live_server, settings):
         auth_page.goto(f"{live_server.url}{reverse('home')}", wait_until="domcontentloaded")
         for url_name in (
             "donors:search",
-            "requests:list",
+            "connections:outgoing",
             "donors:profile",
             "governance:privacy_settings",
             "accounts:google_link",
@@ -251,11 +251,11 @@ def test_read_only_ui_baseline(live_server, settings):
         auth_page.get_by_role("button", name="Open navigation menu").click()
         drawer = auth_page.locator("#mobile-app-navigation")
         assert drawer.is_visible()
-        mobile_link = drawer.locator(f'a[href="{reverse("requests:list")}"]')
+        mobile_link = drawer.locator(f'a[href="{reverse("connections:outgoing")}"]')
         mobile_link_visible = mobile_link.is_visible()
         mobile_link_href = mobile_link.get_attribute("href")
         mobile_link.click()
-        mobile_navigation = "PASS" if auth_page.url.endswith(reverse("requests:list")) else "ISSUES FOUND"
+        mobile_navigation = "PASS" if auth_page.url.endswith(reverse("connections:outgoing")) else "ISSUES FOUND"
         navigation_smoke.append(
             {
                 "href": mobile_link_href,

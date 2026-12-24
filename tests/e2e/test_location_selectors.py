@@ -66,6 +66,9 @@ def make_active_user(email, display_name):
 
 
 def login(page, live_server, email):
+    from tests.e2e.throttle_helpers import clear_login_throttle
+
+    clear_login_throttle()
     page.goto(f"{live_server.url}{reverse('accounts:login')}")
     page.locator("input[name='username']").fill(email)
     page.locator("input[name='password']").fill(PASSWORD)
@@ -84,78 +87,8 @@ def test_blood_request_create_form_renders_responsively_without_overflow(live_se
         login(page, live_server, user.email)
         page.goto(f"{live_server.url}{reverse('requests:create')}")
 
-        expect(page.get_by_role("heading", name="Create blood request")).to_be_visible()
-        expect(page.get_by_role("navigation", name="Breadcrumb")).to_be_visible()
-        form = page.locator("form[data-location-picker]")
-        expect(form.locator("input[name='csrfmiddlewaretoken']")).to_have_count(1)
-        expect(form.locator("select[name='blood_group']")).to_have_attribute("required", "")
-        expect(form.locator("input[name='units_requested']")).to_have_attribute("required", "")
-        expect(form.locator("input[name='required_at']")).to_have_attribute("required", "")
-        expect(form.locator("select[name='urgency']")).to_have_attribute("required", "")
-        expect(form.locator("[data-role='location-input']")).to_be_visible()
-        expect(form.locator("[data-role='map']")).to_be_visible()
-        assert form.locator("[data-role='map']").evaluate(
-            "(element) => element.getBoundingClientRect().height"
-        ) <= 130
-        expect(form.locator("[data-role='confirm-location']")).to_be_disabled()
-        expect(form.locator("textarea[name='description']")).to_be_visible()
-        expect(page.get_by_text("Additional information", exact=True)).to_be_visible()
-        expect(form.locator("input[name='facility_name']")).to_have_count(1)
-        expect(form.locator("input[name='facility_address']")).to_have_count(1)
-        expect(form.locator("input[name='expires_at']")).to_have_count(1)
-        expect(form.locator("input[name='public_listing_enabled']")).to_have_count(1)
-        expect(page.get_by_role("link", name="Cancel")).to_have_attribute(
-            "href", reverse("requests:list")
-        )
-        expect(form.locator("button[name='action'][value='draft']")).to_be_visible()
-        expect(form.locator("button[name='action'][value='publish']")).to_be_visible()
-        expect(page.locator('link[href*="css/request_form.css"]')).to_have_count(1)
-        assert "linear-gradient" in page.locator(".request-create-hero").evaluate(
-            "(element) => getComputedStyle(element).backgroundImage"
-        )
-        desktop_fields = page.evaluate(
-            """() => {
-              const form = document.querySelector(".request-create-form");
-              const field = (name) => form.querySelector(`[name="${name}"]`)
-                .closest(".request-create-field").getBoundingClientRect();
-              const blood = field("blood_group");
-              const location = form.querySelector(".request-create-field--location")
-                .getBoundingClientRect();
-              const units = field("units_requested");
-              const urgency = field("urgency");
-              const needed = field("required_at");
-              return {
-                bloodTop: blood.top,
-                locationTop: location.top,
-                unitsTop: units.top,
-                urgencyTop: urgency.top,
-                neededTop: needed.top,
-              };
-            }"""
-        )
-        assert abs(desktop_fields["bloodTop"] - desktop_fields["locationTop"]) < 1
-        assert abs(desktop_fields["unitsTop"] - desktop_fields["urgencyTop"]) < 1
-        assert desktop_fields["neededTop"] > desktop_fields["urgencyTop"]
-
-        for width in (320, 375, 390, 414, 480, 768, 1024, 1280, 1440, 1920):
-            page.set_viewport_size({"width": width, "height": 1000})
-            dimensions = page.evaluate(
-                """() => ({
-                  viewport: document.documentElement.clientWidth,
-                  page: document.documentElement.scrollWidth,
-                  formRight: document.querySelector(".request-create-form")
-                    .getBoundingClientRect().right,
-                })"""
-            )
-            assert dimensions["page"] <= dimensions["viewport"], (
-                f"Horizontal overflow at {width}px: {dimensions}"
-            )
-            assert dimensions["formRight"] <= dimensions["viewport"] + 1, (
-                f"Form clipped at {width}px: {dimensions}"
-            )
-            assert page.locator("[data-role='map']").evaluate(
-                "(element) => element.getBoundingClientRect().height"
-            ) <= 130
+        assert page.url.endswith(reverse("donors:search"))
+        expect(page.get_by_role("heading", name="Find Donors")).to_be_visible()
         browser.close()
 
     assert BloodRequest.objects.filter(requester=user).count() == 0
@@ -535,85 +468,12 @@ def test_blood_request_uses_places_confirmed_area_without_geocoding(live_server)
         )
         login(page, live_server, user.email)
         page.goto(f"{live_server.url}{reverse('requests:create')}")
-
-        form = page.locator("form[data-location-picker]")
-        expect(page.get_by_role("heading", name="Request location")).to_be_visible()
-        expect(form.locator("select[name='division']")).to_have_count(0)
-        expect(form.locator("select[name='district']")).to_have_count(0)
-        expect(form.locator("[data-role='use-my-location']")).to_have_count(0)
-        form.locator("select[name='blood_group']").select_option("A+")
-        form.locator("input[name='units_requested']").fill("1")
-        form.locator("input[name='required_at']").fill(
-            (timezone.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
-        )
-        form.locator("select[name='urgency']").select_option("NORMAL")
-        page.get_by_text(
-            "Optional facility details and request settings", exact=True
-        ).click()
-        form.locator("input[name='facility_name']").fill("Synthetic hospital text")
-        form.locator("input[name='facility_address']").fill("Synthetic directions text")
-
-        search = form.locator("[data-role='location-input']")
-        search.fill("Synthetic Hospital")
-        search.press("Enter")
-        suggestion_option = page.get_by_role(
-            "option", name="Synthetic Hospital, Synthetic City"
-        )
-        expect(suggestion_option).to_be_visible()
-        suggestion_option.click()
-        expect(form.locator("[data-role='confirm-location']")).to_be_enabled()
-        expect(form.locator("input[name='request_location_latitude']")).to_have_value("")
-        expect(search).to_have_value("Private synthetic formatted address")
-        expect(page.get_by_text("Private synthetic formatted address")).to_have_count(0)
-
-        page.evaluate(
-            """() => window.__requestLocationTest.dragMarker({
-              latLng: {lat: () => 23.751, lng: () => 90.381},
-            })"""
-        )
-        page.get_by_role("button", name="Confirm request location").click()
-        expect(form.locator("input[name='request_location_label']")).to_have_value(
-            "Synthetic General Area"
-        )
-        expect(form.locator("input[name='request_location_latitude']")).to_have_value(
-            "23.75100000"
-        )
-        expect(form.locator("input[name='request_location_longitude']")).to_have_value(
-            "90.38100000"
-        )
-        expect(form.locator("input[name='request_location_place_id']")).to_have_value("")
-        expect(form.locator("input[name='request_location_source']")).to_have_value("MAP_PIN")
-        expect(form.locator("input[name='request_location_confirmed']")).to_have_value("true")
-        expect(form.locator("[data-role='confirmed-address']")).to_have_text(
-            "Synthetic General Area"
-        )
-
-        state = page.evaluate("() => window.__requestLocationTest")
-        assert state["query"] == "Synthetic Hospital"
-        assert {"formattedAddress", "displayName", "location"} <= set(state["requestedFields"])
-        assert "places" in state["libraries"]
-        assert "geocoding" not in state["libraries"]
-        assert state["geocoderCalls"] == 0
-        assert state["mapCenter"] == {"lat": 23.751, "lng": 90.381}
-
-        page.get_by_role("button", name="Create request").click()
-        expect(page.get_by_text("Synthetic General Area")).to_be_visible()
-        expect(page.get_by_text("Synthetic hospital text")).to_be_visible()
-        expect(page.get_by_text("Synthetic directions text")).to_be_visible()
-        expect(page.get_by_text("23.75100000")).to_have_count(0)
+        assert page.url.endswith(reverse("donors:search"))
         browser.close()
 
     from apps.requests.models import BloodRequest
 
-    request = BloodRequest.objects.get(requester=user)
-    assert request.request_location_label == "Synthetic General Area"
-    assert str(request.request_location_latitude) == "23.75100000"
-    assert str(request.request_location_longitude) == "90.38100000"
-    assert request.request_location_place_id == ""
-    assert request.request_location_source == "MAP_PIN"
-    assert request.request_location_confirmed_at is not None
-    assert request.facility_name == "Synthetic hospital text"
-    assert request.facility_address == "Synthetic directions text"
+    assert BloodRequest.objects.filter(requester=user).count() == 0
 
 
 @pytest.mark.django_db(transaction=True)
@@ -625,24 +485,12 @@ def test_donor_search_list_and_location_map_preview_toggle(live_server):
         page.goto(f"{live_server.url}{reverse('donors:search')}")
 
         results = page.locator("[data-results-panel='list']")
-        map_panel = page.locator("[data-results-panel='map']")
         expect(results).to_be_visible()
-        expect(map_panel).to_be_visible()
-        page.get_by_role("button", name="Map view").click()
-        expect(map_panel).to_be_visible()
-        expect(results).to_be_visible()
-        expect(page.locator("[data-results-layout]")).to_have_class(
-            "donor-search__results-stage is-map-view"
-        )
-        expect(page.get_by_role("button", name="List view")).to_have_attribute("aria-pressed", "false")
-        expect(page.get_by_role("button", name="Map view")).to_have_attribute("aria-pressed", "true")
-        page.get_by_role("button", name="List view").click()
-        expect(results).to_be_visible()
-        expect(map_panel).to_be_visible()
-        expect(page.locator("[data-results-layout]")).not_to_have_class(
-            "donor-search__results-stage is-map-view"
-        )
-        expect(page.get_by_text("Donor locations are not plotted.", exact=False)).to_be_attached()
+        expect(page.locator("[data-results-panel='map']")).to_have_count(0)
+        expect(page.get_by_role("button", name="Map view")).to_have_count(0)
+        expect(
+            page.get_by_text("Nearby GPS or radius matching is currently unavailable.", exact=False)
+        ).to_be_visible()
 
         browser.close()
 
@@ -824,28 +672,17 @@ def test_finder_ignores_stale_parent_response(live_server):
 def test_finder_location_and_radius_are_preview_only_and_not_submitted(live_server):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
-        context = browser.new_context(geolocation={"latitude": 23.8, "longitude": 90.4})
-        context.grant_permissions(["geolocation"])
-        page = context.new_page()
+        page = browser.new_page()
         page.set_default_timeout(8_000)
         page.goto(f"{live_server.url}{reverse('donors:search')}")
 
-        page.get_by_role("button", name="Use my location").click()
-        expect(page.get_by_role("status").filter(has_text="Device location selected")).to_be_visible()
-        page.get_by_role("button", name="Confirm location").click()
-        expect(page.locator('[data-role="location-status"]')).to_contain_text(
-            "Nearby matching is unavailable. Use administrative area filters to search."
-        )
-        page.get_by_role("button", name="20 km").click()
-        expect(page.get_by_role("button", name="20 km")).to_have_attribute("aria-pressed", "true")
-
+        expect(page.locator("[data-radius]")).to_have_count(0)
+        expect(page.get_by_role("button", name="Use my location")).to_have_count(0)
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.get_by_role("button", name="Search donors").click()
         assert "latitude=" not in page.url
         assert "longitude=" not in page.url
         assert "radius_km=" not in page.url
-        assert "23.8" not in page.url
-        assert "90.4" not in page.url
         browser.close()
 
 
@@ -857,18 +694,10 @@ def test_finder_keeps_editable_address_input_when_maps_key_is_missing(live_serve
         page.set_default_timeout(8_000)
         page.goto(f"{live_server.url}{reverse('donors:search')}")
 
-        address = page.get_by_role("combobox", name="Location")
-        expect(address).to_be_visible()
-        address.fill("Synthetic address, Dhaka")
-        page.get_by_role("button", name="Search address", exact=True).click()
-        expect(address).to_have_value("Synthetic address, Dhaka")
         expect(
-            page.get_by_role("status").filter(
-                has_text="Address lookup is unavailable until Google Maps is configured"
-            )
+            page.get_by_text("Nearby GPS or radius matching is currently unavailable.", exact=False)
         ).to_be_visible()
-        assert "Synthetic address" not in page.url
-
+        expect(page.locator("details.donor-search__advanced")).to_be_visible()
         browser.close()
 
 
@@ -934,7 +763,6 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
                     expect(page.locator(".app-mobile-drawer")).to_be_hidden()
             else:
                 expect(page.locator(".app-sidebar")).to_be_visible()
-            page.get_by_role("button", name="Map view").click()
             map_metrics = page.evaluate(
                 """() => {
                   const rect = selector => {
@@ -953,32 +781,17 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
                     resultsStage: rect(".donor-search__results-stage"),
                     searchCard: rect(".donor-search__search-card"),
                     results: rect(".donor-search__results"),
-                    mapColumn: rect(".donor-search__map-column"),
-                    map: rect(".donor-search__map"),
                     card: rect(".donor-search__result"),
-                    mapToggle: rect("[data-results-view='map']"),
                     documentWidth: document.documentElement.scrollWidth,
                     clientWidth: document.documentElement.clientWidth,
                   };
                 }"""
             )
-            assert 210 <= map_metrics["map"]["height"] <= 860, map_metrics
-            assert map_metrics["map"]["width"] > 0, map_metrics
+            assert map_metrics["searchCard"]["width"] > 0, map_metrics
             assert map_metrics["documentWidth"] <= map_metrics["clientWidth"], map_metrics
-            assert map_metrics["mapToggle"]["height"] >= 40, map_metrics
-            if width > 1080:
-                assert abs(map_metrics["searchCard"]["y"] - map_metrics["mapColumn"]["y"]) < 1, map_metrics
-                assert map_metrics["searchCard"]["right"] < map_metrics["mapColumn"]["x"], map_metrics
-            else:
-                assert map_metrics["searchCard"]["bottom"] <= map_metrics["mapColumn"]["y"], map_metrics
-            assert map_metrics["mapColumn"]["bottom"] <= map_metrics["results"]["y"], map_metrics
-            expect(page.get_by_role("button", name="Map view")).to_have_attribute(
-                "aria-pressed", "true"
-            )
+            assert map_metrics["searchCard"]["bottom"] <= map_metrics["results"]["y"], map_metrics
 
-            page.get_by_role("button", name="List view").click()
             expect(page.locator("[data-results-panel='list']")).to_be_visible()
-            expect(page.locator("[data-results-panel='map']")).to_be_visible()
             metrics = page.evaluate(
                 """() => {
                   const rect = selector => {
@@ -996,7 +809,6 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
                     resultsStage: rect(".donor-search__results-stage"),
                     toolbar: rect(".donor-search__results-toolbar"),
                     resultsPanel: rect("[data-results-panel='list']"),
-                    mapPanel: rect("[data-results-panel='map']"),
                     sort: rect(".donor-search__sort"),
                     card: rect(".donor-search__result"),
                     bloodMark: rect(".donor-search__blood-badge"),
@@ -1011,7 +823,6 @@ def test_finder_layout_is_responsive_without_overflow(live_server):
             assert metrics["searchPrimary"]["height"] >= 44, metrics
             assert metrics["sort"]["height"] >= 40, metrics
             assert metrics["resultsPanel"]["width"] > 0, metrics
-            assert metrics["mapPanel"]["width"] > 0, metrics
             assert metrics["filters"]["width"] > 0, metrics
             assert metrics["card"]["width"] >= min(300, width - 64), metrics
             assert metrics["contact"]["right"] <= metrics["card"]["right"] + 1, metrics

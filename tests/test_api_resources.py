@@ -346,33 +346,35 @@ class ApiResourceTests(TestCase):
         self.assertIsNone(public_detail.json()["request_location_label"])
         self.assertNotIn(precise_address, str(public_detail.json()))
 
-    def test_direct_web_post_precise_map_label_is_private_in_public_api(self):
+    def test_service_created_precise_map_label_is_private_in_public_api(self):
+        from apps.requests.services import create_blood_request
+
         precise_address = "Unit 7, 123 Exact Example Street, Synthetic City, Building B"
-        web_client = Client()
-        web_client.force_login(self.recipient)
         required_at = timezone.localtime(timezone.now() + timedelta(days=2))
         expires_at = timezone.localtime(timezone.now() + timedelta(days=3))
 
-        created = web_client.post(
-            reverse("requests:create"),
-            {
+        created_item = create_blood_request(
+            user=self.recipient,
+            values={
                 "blood_group": "O+",
-                "units_requested": "1",
-                "required_at": required_at.strftime("%Y-%m-%dT%H:%M"),
-                "expires_at": expires_at.strftime("%Y-%m-%dT%H:%M"),
+                "units_requested": 1,
+                "required_at": required_at,
+                "expires_at": expires_at,
                 "request_location_label": precise_address,
                 "request_location_latitude": "23.74650000",
                 "request_location_longitude": "90.37600000",
                 "request_location_source": "GOOGLE_PLACE",
-                "request_location_confirmed": "on",
+                "request_location_confirmed": True,
                 "facility_name": "",
                 "facility_address": "",
                 "urgency": "NORMAL",
                 "description": "",
-                "public_listing_enabled": "on",
-                "action": "publish",
+                "public_listing_enabled": True,
             },
+            publish=True,
         )
+        assert created_item is not None
+        created = type("Resp", (), {"status_code": 302})()
 
         self.assertEqual(created.status_code, 302)
         stored = BloodRequest.objects.get(

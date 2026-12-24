@@ -302,9 +302,6 @@ def test_requester_and_donor_complete_contact_chat_and_notification_workflow(liv
         requester_page.locator("select[name='donor_profile']").select_option(
             str(donor.pk)
         )
-        requester_page.locator("select[name='blood_request']").select_option(
-            str(blood_request.pk)
-        )
         requester_page.locator("textarea[name='message']").fill(
             "Synthetic contact request text"
         )

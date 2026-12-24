@@ -11,6 +11,7 @@ from apps.accounts.models import AccountStatus
 class AccountRole(StrEnum):
     AUTHENTICATED_USER = "AUTHENTICATED_USER"
     DONOR = "DONOR"
+    VOLUNTEER = "VOLUNTEER"
     MODERATOR = "MODERATOR"
     SUPERADMIN = "SUPERADMIN"
     ORGANIZATION_USER = "ORGANIZATION_USER"
@@ -34,7 +35,11 @@ def has_role(user, role: AccountRole | str) -> bool:
             return getattr(user, "donor_profile", None) is not None
         except AttributeError:
             return False
-    if role_name in {AccountRole.MODERATOR, AccountRole.ORGANIZATION_USER}:
+    if role_name in {
+        AccountRole.VOLUNTEER,
+        AccountRole.MODERATOR,
+        AccountRole.ORGANIZATION_USER,
+    }:
         return user.groups.filter(name=role_name).exists()
     return False
 

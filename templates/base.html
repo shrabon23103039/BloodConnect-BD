@@ -11,8 +11,13 @@
   <link rel="icon" type="image/png" sizes="16x16" href="{% static 'img/brand/favicon-16x16.png' %}">
   <link rel="apple-touch-icon" sizes="180x180" href="{% static 'img/brand/apple-touch-icon.png' %}">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap/bootstrap.min.css' %}">
+  <link rel="stylesheet" href="{% static 'css/tokens.css' %}">
+  <link rel="stylesheet" href="{% static 'css/components.css' %}">
   <link rel="stylesheet" href="{% static 'css/site.css' %}">
-  {% if user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/authenticated_app.css' %}">{% endif %}
+  {% if user.is_authenticated %}
+  <link rel="stylesheet" href="{% static 'css/authenticated_app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/theme_healthcare.css' %}">
+  {% endif %}
   {% block extra_head %}{% endblock %}
   {% if not user.is_authenticated %}<link rel="stylesheet" href="{% static 'css/public_web.css' %}">{% endif %}
   {% block extra_public_head %}{% endblock %}
@@ -48,6 +53,11 @@
             {% elif current.namespace == 'requests' or current.namespace == 'connections' %}Requests
             {% elif current.namespace == 'notifications' %}Notifications
             {% elif current.namespace == 'governance' %}Privacy &amp; Security
+            {% elif current.namespace == 'organizations' %}Organization
+            {% elif current.url_name == 'volunteer_queue' or current.url_name == 'volunteer_detail' %}Volunteer Queue
+            {% elif current.namespace == 'moderation' %}Moderation
+            {% elif current.namespace == 'analytics' %}Operations
+            {% elif current.url_name == 'superadmin_console' %}Super Admin
             {% elif current.url_name == 'google_link' or current.url_name == 'phone_add' or current.url_name == 'phone_verify' %}Account Settings
             {% elif current.url_name == 'safety' %}Help &amp; Support
             {% else %}Workspace
@@ -172,6 +182,7 @@
   <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}" defer></script>
   <script src="{% static 'js/bd_phone_input.js' %}" defer></script>
   {% if user.is_authenticated %}<script src="{% static 'js/app_shell.js' %}" defer></script>{% endif %}
+  <div class="bc-toast-stack" id="bc-toast-stack" aria-live="polite" aria-atomic="true"></div>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>
