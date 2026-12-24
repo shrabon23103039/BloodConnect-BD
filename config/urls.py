@@ -57,6 +57,11 @@ urlpatterns = [
         name="superadmin_assign_role",
     ),
     path(
+        "app/admin-console/reports/<uuid:report_id>/assign/",
+        org_admin_views.superadmin_assign_report,
+        name="superadmin_assign_report",
+    ),
+    path(
         "app/connections/chat/",
         connection_views.connection_inbox,
         name="connection_inbox",

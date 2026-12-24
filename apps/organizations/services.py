@@ -14,6 +14,7 @@ from apps.organizations.models import (
     OrganizationInventory,
     OrganizationMember,
     OrganizationMemberRole,
+    OrganizationNeedStatus,
     OrganizationVerificationStatus,
 )
 
@@ -165,3 +166,78 @@ def add_organization_member(*, actor, organization, target_user, member_role) ->
         metadata={"reason_code": f"MEMBER_{member_role}"},
     )
     return member
+
+
+@transaction.atomic
+def transition_organization_need(*, user, organization, need_id, target_status) -> OrganizationBloodNeed:
+    require_verified_organization_member(user, organization)
+    if target_status not in {OrganizationNeedStatus.FULFILLED, OrganizationNeedStatus.CLOSED}:
+        raise ValidationError("Select a valid target status for this blood requirement.")
+    try:
+        need = OrganizationBloodNeed.objects.select_for_update().get(
+            pk=need_id,
+            organization=organization,
+        )
+    except OrganizationBloodNeed.DoesNotExist as error:
+        raise PermissionDenied("This blood requirement is unavailable.") from error
+    if need.status != OrganizationNeedStatus.OPEN:
+        raise ValidationError("Only open blood requirements can be updated.")
+    previous = need.status
+    need.status = target_status
+    need.save(update_fields=["status", "updated_at"])
+    record_audit_event(
+        actor=user,
+        action="organization.need_transitioned",
+        resource_type="organization",
+        resource_id=organization.pk,
+        metadata={"from_status": previous, "to_status": target_status},
+    )
+    return need
+
+
+@transaction.atomic
+def deactivate_organization_member(*, actor, organization, member_id) -> OrganizationMember:
+    membership = require_verified_organization_member(actor, organization)
+    if membership.member_role != OrganizationMemberRole.ADMIN:
+        raise PermissionDenied("Only an organization admin may remove staff members.")
+    try:
+        target = OrganizationMember.objects.select_for_update().select_related("user").get(
+            pk=member_id,
+            organization=organization,
+            is_active=True,
+        )
+    except OrganizationMember.DoesNotExist as error:
+        raise PermissionDenied("This staff member is unavailable.") from error
+
+    if target.member_role == OrganizationMemberRole.ADMIN:
+        active_admins = (
+            OrganizationMember.objects.select_for_update()
+            .filter(
+                organization=organization,
+                member_role=OrganizationMemberRole.ADMIN,
+                is_active=True,
+            )
+            .count()
+        )
+        if active_admins <= 1:
+            raise ValidationError("At least one active organization administrator is required.")
+
+    target.is_active = False
+    target.save(update_fields=["is_active"])
+    still_in_any_org = OrganizationMember.objects.filter(
+        user=target.user,
+        is_active=True,
+    ).exists()
+    if not still_in_any_org:
+        org_group = Group.objects.filter(name=AccountRole.ORGANIZATION_USER).first()
+        if org_group is not None:
+            target.user.groups.remove(org_group)
+
+    record_audit_event(
+        actor=actor,
+        action="organization.member_deactivated",
+        resource_type="organization",
+        resource_id=organization.pk,
+        metadata={"reason_code": f"REMOVED_{target.member_role}"},
+    )
+    return target

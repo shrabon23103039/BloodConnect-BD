@@ -4,12 +4,15 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
-from apps.accounts.permissions import AccountRole, has_role
-from apps.moderation.forms import ReportTransitionForm
+from apps.accounts.permissions import AccountRole, has_role, require_active_account
+from apps.accounts.throttling import limited_by_ip
+from apps.connections.services import get_conversation_for_participant
+from apps.moderation.forms import ReportTransitionForm, UserReportForm
 from apps.moderation.models import ReportStatus, UserReport
 from apps.moderation.services import (
+    create_user_report,
     escalate_user_report,
     get_report_for_moderator,
     get_report_for_volunteer,
@@ -102,3 +105,55 @@ def volunteer_escalate(request, report_id):
         return redirect("moderation:volunteer_detail", report_id=report_id)
     messages.success(request, "Report escalated to moderators.")
     return redirect("moderation:volunteer_queue")
+
+
+@login_required
+@limited_by_ip(
+    scope="user-report-create", limit=5, window_seconds=3600, methods={"POST"}
+)
+@require_http_methods(["GET", "POST"])
+def submit_connection_report(request, connection_id):
+    require_active_account(request.user)
+    conversation = get_conversation_for_participant(
+        user=request.user,
+        connection_id=connection_id,
+    )
+    connection = conversation.connection
+    contact_request = connection.contact_request
+    is_recipient = contact_request.recipient_id == request.user.pk
+    if is_recipient:
+        target_user_id = contact_request.donor_profile.user_id
+        target_label = contact_request.donor_profile.public_alias or "Blood donor"
+        return_url_name = "connection_detail"
+    else:
+        target_user_id = contact_request.recipient_id
+        target_label = contact_request.recipient.display_name or "Conversation participant"
+        return_url_name = "connection_conversation"
+
+    form = UserReportForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_user_report(
+                reporter=request.user,
+                reported_user_id=target_user_id,
+                reason=form.cleaned_data["reason"],
+                description=form.cleaned_data["description"],
+            )
+        except ValidationError as error:
+            for field, errors in getattr(error, "message_dict", {None: error.messages}).items():
+                for message in errors:
+                    form.add_error(field if field in form.fields else None, message)
+        else:
+            messages.success(request, "Your report has been submitted to our safety team.")
+            return redirect(return_url_name, connection_id=connection.pk)
+
+    return render(
+        request,
+        "moderation/submit_report.html",
+        {
+            "form": form,
+            "connection": connection,
+            "target_label": target_label,
+            "return_url_name": return_url_name,
+        },
+    )

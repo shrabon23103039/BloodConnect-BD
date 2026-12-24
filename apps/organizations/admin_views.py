@@ -1,10 +1,13 @@
 """Super Admin platform governance, organization verification, and role console."""
 
+import uuid
+
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
@@ -111,4 +114,40 @@ def superadmin_assign_role(request):
         resource_id=target.pk,
         metadata={"reason_code": f"{mode.upper()}_{role}"},
     )
+    return redirect("superadmin_console")
+
+
+@login_required
+@require_POST
+def superadmin_assign_report(request, report_id):
+    _require_superadmin(request.user)
+    raw_volunteer_id = (request.POST.get("volunteer_id") or "").strip()
+    try:
+        volunteer_uuid = uuid.UUID(raw_volunteer_id)
+    except (ValueError, TypeError):
+        messages.error(request, "Select a valid volunteer.")
+        return redirect("superadmin_console")
+
+    User = get_user_model()
+    with transaction.atomic():
+        report = get_object_or_404(UserReport.objects.select_for_update(), pk=report_id)
+        if report.status not in {ReportStatus.OPEN, ReportStatus.UNDER_REVIEW}:
+            messages.error(request, "Closed reports cannot be assigned.")
+            return redirect("superadmin_console")
+
+        volunteer = get_object_or_404(User, pk=volunteer_uuid)
+        if not has_role(volunteer, AccountRole.VOLUNTEER):
+            messages.error(request, "Selected user is not an active volunteer.")
+            return redirect("superadmin_console")
+
+        report.assigned_admin = volunteer
+        report.save(update_fields=["assigned_admin"])
+        record_audit_event(
+            actor=request.user,
+            action="admin.report_assigned",
+            resource_type="user_report",
+            resource_id=report.pk,
+            metadata={"to_status": report.status, "reason_code": "ASSIGNED_TO_VOLUNTEER"},
+        )
+    messages.success(request, f"Report assigned to {volunteer.display_name}.")
     return redirect("superadmin_console")

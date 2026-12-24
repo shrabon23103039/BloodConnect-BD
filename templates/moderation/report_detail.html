@@ -1,24 +1,54 @@
 {% extends "base.html" %}
 {% block title %}Review report | BloodConnect BD{% endblock %}
 {% block content %}
-<section class="container py-5" aria-labelledby="page-title">
-  <h1 id="page-title">Review report</h1>
-  <dl class="row">
-    <dt class="col-sm-3">Reason</dt><dd class="col-sm-9">{{ report.get_reason_display }}</dd>
-    <dt class="col-sm-3">Details</dt><dd class="col-sm-9">{{ report.description|linebreaksbr }}</dd>
-    <dt class="col-sm-3">Status</dt><dd class="col-sm-9">{{ report.get_status_display }}</dd>
-    <dt class="col-sm-3">Submitted</dt><dd class="col-sm-9">{{ report.created_at|date:"Y-m-d H:i" }}</dd>
-    {% if report.resolution_note %}<dt class="col-sm-3">Resolution reason</dt><dd class="col-sm-9">{{ report.resolution_note|linebreaksbr }}</dd>{% endif %}
-  </dl>
-  {% if form.fields.status.choices %}
-    <h2>Update status</h2>
-    <form method="post" action="{% url 'moderation:transition' report_id=report.pk %}">
-      {% csrf_token %}
-      {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{% for error in field.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}</div>{% endfor %}
-      {% for error in form.non_field_errors %}<p class="text-danger">{{ error }}</p>{% endfor %}
-      <button class="btn btn-primary" type="submit">Save decision</button>
-    </form>
-  {% else %}<p>This report is closed. Its status cannot be changed.</p>{% endif %}
-  <a href="{% url 'moderation:list' %}">Back to report queue</a>
+<section class="container py-5 bc-fade-in" aria-labelledby="page-title">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Moderation review</p>
+      <h1 id="page-title" class="bc-page-title">Review report</h1>
+    </div>
+    <a class="bc-btn bc-btn--outline" href="{% url 'moderation:list' %}">Back to report queue</a>
+  </div>
+
+  <div class="bc-card mb-4">
+    <dl class="row mb-0">
+      <dt class="col-sm-3">Reason</dt><dd class="col-sm-9">{{ report.get_reason_display }}</dd>
+      <dt class="col-sm-3">Details</dt><dd class="col-sm-9">{{ report.description|linebreaksbr }}</dd>
+      <dt class="col-sm-3">Status</dt><dd class="col-sm-9"><span class="bc-pill bc-pill--navy">{{ report.get_status_display }}</span></dd>
+      <dt class="col-sm-3">Submitted</dt><dd class="col-sm-9">{{ report.created_at|date:"Y-m-d H:i" }}</dd>
+      {% if report.resolution_note %}<dt class="col-sm-3">Resolution reason</dt><dd class="col-sm-9">{{ report.resolution_note|linebreaksbr }}</dd>{% endif %}
+    </dl>
+  </div>
+
+  {% if report.escalation_note or report.escalated_at or report.escalated_by %}
+  <section class="bc-card mb-4" aria-labelledby="escalation-heading">
+    <h2 id="escalation-heading" class="h5 mb-3">Volunteer Escalation Details</h2>
+    <dl class="row mb-0">
+      {% if report.escalated_by %}
+      <dt class="col-sm-3">Escalated by</dt><dd class="col-sm-9">{{ report.escalated_by.display_name|default:"Volunteer" }}</dd>
+      {% endif %}
+      {% if report.escalated_at %}
+      <dt class="col-sm-3">Escalated at</dt><dd class="col-sm-9">{{ report.escalated_at|date:"Y-m-d H:i" }}</dd>
+      {% endif %}
+      {% if report.escalation_note %}
+      <dt class="col-sm-3">Escalation note</dt><dd class="col-sm-9">{{ report.escalation_note|linebreaksbr }}</dd>
+      {% endif %}
+    </dl>
+  </section>
+  {% endif %}
+
+  <div class="bc-card">
+    {% if form.fields.status.choices %}
+      <h2 class="h5 mb-3">Update status</h2>
+      <form method="post" action="{% url 'moderation:transition' report_id=report.pk %}">
+        {% csrf_token %}
+        {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{% for error in field.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}</div>{% endfor %}
+        {% for error in form.non_field_errors %}<p class="text-danger">{{ error }}</p>{% endfor %}
+        <button class="bc-btn bc-btn--primary" type="submit">Save decision</button>
+      </form>
+    {% else %}
+      <p class="mb-0">This report is closed. Its status cannot be changed.</p>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}

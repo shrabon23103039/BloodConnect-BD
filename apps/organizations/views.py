@@ -17,8 +17,10 @@ from apps.organizations.models import OrganizationMemberRole
 from apps.organizations.services import (
     add_organization_member,
     create_organization_need,
+    deactivate_organization_member,
     get_user_organization_membership,
     register_organization,
+    transition_organization_need,
     upsert_organization_inventory,
 )
 
@@ -52,7 +54,10 @@ def organization_dashboard(request):
     org = membership.organization
     needs = org.blood_needs.all()[:12]
     inventory = org.inventory_items.all()
-    members = org.members.select_related("user").filter(is_active=True)
+    members = list(org.members.select_related("user").filter(is_active=True))
+    active_admin_count = sum(
+        1 for member in members if member.member_role == OrganizationMemberRole.ADMIN
+    )
 
     return render(
         request,
@@ -61,6 +66,7 @@ def organization_dashboard(request):
             "organization": org,
             "membership": membership,
             "is_org_admin": membership.member_role == OrganizationMemberRole.ADMIN,
+            "active_admin_count": active_admin_count,
             "needs": needs,
             "inventory": inventory,
             "members": members,
@@ -131,4 +137,43 @@ def organization_add_member(request):
             messages.success(request, "Staff member added.")
     else:
         messages.error(request, form.errors.get("email", ["Invalid staff details."])[0])
+    return redirect("organizations:dashboard")
+
+
+@login_required
+@require_POST
+def organization_transition_need(request, need_id, target_status):
+    membership = get_user_organization_membership(request.user)
+    if membership is None:
+        raise PermissionDenied("Organization membership is required.")
+    try:
+        need = transition_organization_need(
+            user=request.user,
+            organization=membership.organization,
+            need_id=need_id,
+            target_status=target_status,
+        )
+    except ValidationError as error:
+        messages.error(request, "; ".join(error.messages) if hasattr(error, "messages") else str(error))
+    else:
+        messages.success(request, f"Blood requirement marked {need.get_status_display().lower()}.")
+    return redirect("organizations:dashboard")
+
+
+@login_required
+@require_POST
+def organization_remove_member(request, member_id):
+    membership = get_user_organization_membership(request.user)
+    if membership is None:
+        raise PermissionDenied("Organization membership is required.")
+    try:
+        deactivate_organization_member(
+            actor=request.user,
+            organization=membership.organization,
+            member_id=member_id,
+        )
+    except ValidationError as error:
+        messages.error(request, "; ".join(error.messages) if hasattr(error, "messages") else str(error))
+    else:
+        messages.success(request, "Staff member removed.")
     return redirect("organizations:dashboard")

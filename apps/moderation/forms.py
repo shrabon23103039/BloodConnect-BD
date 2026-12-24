@@ -1,8 +1,28 @@
-"""Input forms for authorized moderator report actions."""
+"""Input forms for user reports and authorized moderator report actions."""
 
 from django import forms
 
-from apps.moderation.models import ReportStatus
+from apps.moderation.models import ReportReason, ReportStatus
+
+
+class UserReportForm(forms.Form):
+    reason = forms.ChoiceField(choices=ReportReason.choices, label="Reason")
+    description = forms.CharField(
+        max_length=1000,
+        label="Details",
+        widget=forms.Textarea(
+            attrs={
+                "rows": 4,
+                "maxlength": 1000,
+                "placeholder": "Describe the safety or conduct concern objectively.",
+            }
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["reason"].widget.attrs["class"] = "form-select"
+        self.fields["description"].widget.attrs["class"] = "form-control"
 
 
 class ReportTransitionForm(forms.Form):

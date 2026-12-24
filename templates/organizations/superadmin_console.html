@@ -61,6 +61,46 @@
     {% endif %}
   </div>
 
+  <div class="bc-card mb-4">
+    <h2 class="h5 mb-3">Open &amp; Escalated Reports</h2>
+    {% if reports %}
+    <div class="bc-table-wrap">
+      <table class="bc-table">
+        <thead><tr><th>Reason</th><th>Status</th><th>Assigned To</th><th>Assign Volunteer</th></tr></thead>
+        <tbody>
+          {% for r in reports %}
+          <tr>
+            <td>
+              <strong>{{ r.get_reason_display }}</strong>
+              {% if r.escalation_note %}<div class="small text-muted">Escalated</div>{% endif %}
+            </td>
+            <td><span class="bc-pill bc-pill--navy">{{ r.get_status_display }}</span></td>
+            <td>{% if r.assigned_admin %}{{ r.assigned_admin.display_name }}{% else %}<span class="text-muted">Unassigned</span>{% endif %}</td>
+            <td>
+              {% if volunteers %}
+              <form method="post" action="{% url 'superadmin_assign_report' r.pk %}" class="d-flex flex-wrap gap-2">
+                {% csrf_token %}
+                <select name="volunteer_id" class="form-select form-select-sm" style="max-width: 220px;" aria-label="Select volunteer">
+                  {% for v in volunteers %}
+                  <option value="{{ v.pk }}"{% if r.assigned_admin_id == v.pk %} selected{% endif %}>{{ v.display_name }}</option>
+                  {% endfor %}
+                </select>
+                <button class="bc-btn bc-btn--navy" type="submit">Assign</button>
+              </form>
+              {% else %}
+              <span class="small text-muted">No active volunteers</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="bc-empty-state"><h3>No open reports</h3><p class="mb-0">Open and escalated reports will appear here for volunteer assignment.</p></div>
+    {% endif %}
+  </div>
+
   <div class="row g-4">
     <div class="col-lg-6">
       <div class="bc-card h-100">

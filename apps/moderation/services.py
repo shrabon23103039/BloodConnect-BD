@@ -33,6 +33,12 @@ def create_user_report(*, reporter, reported_user_id, reason, description):
         raise ValidationError("This account is not available to report.")
     if reported_user.pk == reporter.pk:
         raise ValidationError({"reported_user": "You cannot report your own account."})
+    if UserReport.objects.filter(
+        reporter=reporter,
+        reported_user=reported_user,
+        status__in=[ReportStatus.OPEN, ReportStatus.UNDER_REVIEW],
+    ).exists():
+        raise ValidationError("You already have an open report for this account.")
     report = UserReport.objects.create(
         reporter=reporter,
         reported_user=reported_user,
@@ -114,7 +120,7 @@ def get_report_for_moderator(*, moderator, report_id):
     _require_moderator(moderator)
     try:
         return UserReport.objects.select_related(
-            "reporter", "reported_user", "assigned_admin"
+            "reporter", "reported_user", "assigned_admin", "escalated_by"
         ).get(pk=report_id)
     except UserReport.DoesNotExist as error:
         raise PermissionDenied("This report is unavailable.") from error

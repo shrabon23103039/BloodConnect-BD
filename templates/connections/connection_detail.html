@@ -182,6 +182,7 @@
         </div>
         <div class="ac-help-links">
           <a class="ac-help-link" href="{% url 'connections:outgoing_detail' connection.contact_request_id %}">Back to Contact Requests</a>
+          <a class="ac-help-link" href="{% url 'moderation:submit_report' connection.pk %}">Report an issue</a>
           <a class="ac-help-link" href="{% url 'safety' %}">Help &amp; Safety</a>
         </div>
       </section>

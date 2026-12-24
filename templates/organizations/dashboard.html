@@ -61,7 +61,7 @@
         {% if needs %}
         <div class="bc-table-wrap">
           <table class="bc-table">
-            <thead><tr><th>Group</th><th>Units</th><th>Urgency</th><th>Status</th></tr></thead>
+            <thead><tr><th>Group</th><th>Units</th><th>Urgency</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {% for need in needs %}
               <tr>
@@ -69,6 +69,16 @@
                 <td>{{ need.units_needed }}</td>
                 <td>{{ need.get_urgency_display }}</td>
                 <td><span class="bc-pill bc-pill--navy">{{ need.get_status_display }}</span></td>
+                <td>
+                  {% if need.status == 'OPEN' %}
+                  <div class="d-flex flex-wrap gap-1">
+                    <form method="post" action="{% url 'organizations:transition_need' need.pk 'FULFILLED' %}">{% csrf_token %}<button class="bc-btn bc-btn--outline" type="submit">Fulfill</button></form>
+                    <form method="post" action="{% url 'organizations:transition_need' need.pk 'CLOSED' %}">{% csrf_token %}<button class="bc-btn bc-btn--outline" type="submit">Close</button></form>
+                  </div>
+                  {% else %}
+                  <span class="small text-muted">—</span>
+                  {% endif %}
+                </td>
               </tr>
               {% endfor %}
             </tbody>
@@ -136,13 +146,27 @@
     </form>
     <div class="bc-table-wrap">
       <table class="bc-table">
-        <thead><tr><th>Name</th><th>Role</th><th>Added</th></tr></thead>
+        <thead><tr><th>Name</th><th>Role</th><th>Added</th><th>Actions</th></tr></thead>
         <tbody>
           {% for m in members %}
           <tr>
             <td>{{ m.user.display_name }}</td>
             <td><span class="bc-pill bc-pill--navy">{{ m.get_member_role_display }}</span></td>
             <td>{{ m.created_at|date:"M j, Y" }}</td>
+            <td>
+              {% if is_org_admin %}
+                {% if m.member_role == "ADMIN" and active_admin_count <= 1 %}
+                <span class="small text-muted">Required admin</span>
+                {% else %}
+                <form method="post" action="{% url 'organizations:remove_member' m.pk %}">
+                  {% csrf_token %}
+                  <button class="bc-btn bc-btn--outline" type="submit">Remove</button>
+                </form>
+                {% endif %}
+              {% else %}
+                <span class="small text-muted">—</span>
+              {% endif %}
+            </td>
           </tr>
           {% endfor %}
         </tbody>

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Report an issue · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="section bc-fade-in"><div class="container reading-width">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Safety &amp; moderation</p>
+      <h1 class="bc-page-title">Report an issue</h1>
+      <p class="bc-page-subtitle">Submit a private safety or conduct report regarding <strong>{{ target_label }}</strong>. Your report is reviewed by our moderation team and your identity is never shared with the reported account.</p>
+    </div>
+    <a class="bc-btn bc-btn--outline" href="{% url return_url_name connection_id=connection.pk %}">Back</a>
+  </div>
+
+  <form method="post" class="bc-card">
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+    {% for field in form %}
+    <div class="mb-3">
+      {{ field.label_tag }}
+      {{ field }}
+      {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+    </div>
+    {% endfor %}
+    <div class="d-flex flex-wrap gap-2">
+      <button class="bc-btn bc-btn--primary" type="submit">Submit report</button>
+      <a class="bc-btn bc-btn--outline" href="{% url return_url_name connection_id=connection.pk %}">Cancel</a>
+    </div>
+  </form>
+</div></section>
+{% endblock %}
