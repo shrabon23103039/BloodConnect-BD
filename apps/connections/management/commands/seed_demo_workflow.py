@@ -499,7 +499,13 @@ def _ensure_contact_request(*, recipient, donor_profile, blood_request, expected
             else donor_profile.user
         )
         if expected_status == ContactRequestStatus.ACCEPTED and not actor.phone_verified_at:
-            actor.phone_e164 = actor.phone_e164 or f"+88017000008{int(actor.pk.int % 90) + 10:02d}"
+            if not actor.phone_e164:
+                suffix = int(actor.pk.int % 900000) + 100000
+                candidate = f"+8801700{suffix:06d}"
+                while User.objects.filter(phone_e164=candidate).exclude(pk=actor.pk).exists():
+                    suffix = ((suffix - 100000 + 1) % 900000) + 100000
+                    candidate = f"+8801700{suffix:06d}"
+                actor.phone_e164 = candidate
             actor.phone_verified_at = now
             actor.save(update_fields=["phone_e164", "phone_verified_at", "updated_at"])
         contact_request = transition_contact_request(
