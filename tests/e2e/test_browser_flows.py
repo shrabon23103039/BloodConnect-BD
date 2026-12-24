@@ -165,7 +165,6 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         assert recipient_page.get_by_role("heading", name="Synthetic browser alias").is_visible()
         recipient_page.get_by_role("link", name="Request contact").click()
         recipient_page.locator("select[name='donor_profile']").select_option(str(donor.pk))
-        recipient_page.locator("select[name='blood_request']").select_option(str(blood_request.pk))
         recipient_page.get_by_label("Message").fill("Synthetic browser contact request")
         recipient_page.get_by_role("button", name="Send contact request").click()
         recipient_detail_text = recipient_page.locator("body").inner_text()
@@ -382,76 +381,29 @@ def test_request_workspace_is_responsive_and_filters_real_requests(live_server):
                     f"Horizontal overflow at {width}px: {dimensions}"
                 )
 
-        assert page.get_by_role("heading", name="Blood requests", exact=True).is_visible()
+        assert page.get_by_role("heading", name="Outgoing requests", exact=True).is_visible()
         assert page.locator('link[href*="css/requests.css"]').count() == 1
         assert "linear-gradient" in page.locator(".request-hero").evaluate(
             "(element) => getComputedStyle(element).backgroundImage"
         )
-        assert page.locator("[data-summary-count='my-requests']").inner_text() == "3"
-        assert page.locator("[data-summary-count='incoming']").inner_text() == "2"
-        assert page.locator("[data-summary-count='outgoing']").inner_text() == "2"
-        assert page.locator("[data-request-row]").count() == 3
+        assert page.locator("[data-request-row]").count() == 2
         page.locator("[data-request-status-filter]").select_option(
-            value=BloodRequestStatus.OPEN.label.lower()
+            value="pending"
         )
-        assert page.locator("[data-request-visible-count]").inner_text() == "2"
-        assert page.locator("[data-request-row]:visible").count() == 2
+        assert page.locator("[data-request-visible-count]").inner_text() == "1"
+        assert page.locator("[data-request-row]:visible").count() == 1
         page.locator("[data-request-status-filter]").select_option(value="all")
 
-        view_link = page.get_by_role("link", name="View", exact=True).first
-        view_url = view_link.get_attribute("href")
-        response = page.goto(f"{live_server.url}{view_url}")
+        # Legacy /app/requests/ redirects cleanly to Contact Requests (Outgoing)
+        response = page.goto(f"{live_server.url}{reverse('requests:list')}")
         assert response is not None and response.status == 200
-        page.goto(f"{live_server.url}{reverse('requests:list')}")
-        manage_link = page.get_by_role("link", name="Manage", exact=True).first
-        manage_url = manage_link.get_attribute("href")
-        response = page.goto(f"{live_server.url}{manage_url}")
-        assert response is not None and response.status == 200
-        assert page.get_by_role("heading", name="Edit blood request").is_visible()
-
-        page.goto(f"{live_server.url}{reverse('requests:list')}")
-        create_link = page.get_by_role("link", name="Create request", exact=True)
-        create_url = create_link.get_attribute("href")
-        response = page.goto(f"{live_server.url}{create_url}")
-        assert response is not None and response.status == 200
-        assert page.locator(".request-create-form").is_visible()
-        create_metrics = page.locator(".request-create-page").evaluate(
-            """(element) => {
-              const rect = element.getBoundingClientRect();
-              const main = document.querySelector(".app-main");
-              const mainRect = main.getBoundingClientRect();
-              const style = getComputedStyle(main);
-              return {
-                width: rect.width,
-                mainWidth: mainRect.width,
-                paddingLeft: parseFloat(style.paddingLeft),
-                paddingRight: parseFloat(style.paddingRight),
-              };
-            }"""
-        )
-        create_available_width = (
-            create_metrics["mainWidth"]
-            - create_metrics["paddingLeft"]
-            - create_metrics["paddingRight"]
-        )
-        assert abs(create_metrics["width"] - create_available_width) <= 1, (
-            f"Create content width {create_metrics['width']}px does not fill its "
-            f"{create_available_width}px available width at 1714px"
-        )
-        assert page.get_by_role("link", name="Cancel").get_attribute("href") == reverse(
-            "requests:list"
-        )
-
-        page.goto(f"{live_server.url}{reverse('requests:list')}")
+        assert page.url.endswith(reverse("connections:outgoing"))
         assert_no_horizontal_overflow()
 
         page.locator(
             f".request-workspace-tabs__links a[href='{reverse('connections:incoming')}']"
         ).click()
         assert page.get_by_role("heading", name="Incoming requests", exact=True).is_visible()
-        assert page.locator("[data-summary-count='my-requests']").inner_text() == "3"
-        assert page.locator("[data-summary-count='incoming']").inner_text() == "2"
-        assert page.locator("[data-summary-count='outgoing']").inner_text() == "2"
         assert page.locator("[data-request-row]").count() == 2
         page.locator("[data-request-status-filter]").select_option(
             value=ContactRequestStatus.PENDING.label.lower()

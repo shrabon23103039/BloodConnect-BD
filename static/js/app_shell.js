@@ -86,4 +86,36 @@
       }
     }
   });
+
+  // Lightweight toast helper for non-blocking feedback
+  window.BloodConnectToast = (message) => {
+    const stack = document.querySelector("#bc-toast-stack");
+    if (!stack || !message) return;
+    const toast = document.createElement("div");
+    toast.className = "bc-toast";
+    toast.setAttribute("role", "status");
+    toast.textContent = message;
+    stack.appendChild(toast);
+    window.setTimeout(() => {
+      toast.remove();
+    }, 3600);
+  };
+
+  // Smooth counter animation for real numeric metrics (respects reduced motion)
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (!reduceMotion) {
+    document.querySelectorAll("[data-count-up]").forEach((el) => {
+      const target = Number.parseInt(el.textContent.trim(), 10);
+      if (!Number.isFinite(target) || target <= 0) return;
+      const start = performance.now();
+      const duration = 380;
+      const step = (now) => {
+        const progress = Math.min((now - start) / duration, 1);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        el.textContent = String(Math.round(target * eased));
+        if (progress < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  }
 })();

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Super Admin Console · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="bc-fade-in">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Platform governance</p>
+      <h1 class="bc-page-title">Super Admin Console</h1>
+      <p class="bc-page-subtitle">Verify hospitals and blood banks, assign operational roles, oversee escalated reports, and monitor platform health.</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="bc-btn bc-btn--outline" href="/admin/">Django Admin</a>
+      <a class="bc-btn bc-btn--outline" href="{% url 'health_ready' %}">Health Ready</a>
+    </div>
+  </div>
+
+  {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+
+  <div class="bc-kpi-grid">
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Active Accounts</span><strong class="bc-kpi-value" data-count-up>{{ metrics.active_users }}</strong></div>
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Discoverable Donors</span><strong class="bc-kpi-value" data-count-up>{{ metrics.discoverable_donors }}</strong></div>
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Open Blood Requests</span><strong class="bc-kpi-value" data-count-up>{{ metrics.open_requests }}</strong></div>
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Pending Organizations</span><strong class="bc-kpi-value" data-count-up>{{ metrics.pending_orgs }}</strong></div>
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Open Reports</span><strong class="bc-kpi-value" data-count-up>{{ metrics.open_reports }}</strong></div>
+  </div>
+
+  <div class="bc-card mb-4">
+    <h2 class="h5 mb-3">Organization Verification Queue</h2>
+    {% if organizations %}
+    <div class="bc-table-wrap">
+      <table class="bc-table">
+        <thead><tr><th>Organization</th><th>Type</th><th>Reg #</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for org in organizations %}
+          <tr>
+            <td><strong>{{ org.name }}</strong><div class="small text-muted">{{ org.address }}</div></td>
+            <td>{{ org.get_organization_type_display }}</td>
+            <td>{{ org.registration_number }}</td>
+            <td>
+              {% if org.is_verified %}<span class="bc-pill bc-pill--teal">Verified</span>
+              {% elif org.verification_status == 'PENDING' %}<span class="bc-pill bc-pill--warning">Pending</span>
+              {% else %}<span class="bc-pill bc-pill--danger">Suspended</span>{% endif %}
+            </td>
+            <td>
+              <div class="d-flex flex-wrap gap-2">
+                {% if not org.is_verified %}
+                <form method="post" action="{% url 'superadmin_verify_org' org.pk 'verify' %}">{% csrf_token %}<button class="bc-btn bc-btn--navy" type="submit">Approve</button></form>
+                {% endif %}
+                {% if org.verification_status != 'SUSPENDED' %}
+                <form method="post" action="{% url 'superadmin_verify_org' org.pk 'suspend' %}">{% csrf_token %}<button class="bc-btn bc-btn--outline" type="submit">Suspend</button></form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="bc-empty-state"><h3>No organizations registered</h3><p>Institutional onboarding requests will appear here.</p></div>
+    {% endif %}
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-6">
+      <div class="bc-card h-100">
+        <h2 class="h5 mb-3">Volunteer &amp; Moderator Role Assignment</h2>
+        <form method="post" action="{% url 'superadmin_assign_role' %}" class="row g-2 mb-3">
+          {% csrf_token %}
+          <div class="col-12">
+            <select name="user_id" class="form-select" aria-label="Select active user">
+              {% for u in staff_candidates %}<option value="{{ u.pk }}">{{ u.display_name }} ({{ u.email|default:u.phone_e164 }})</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-sm-6">
+            <select name="role" class="form-select" aria-label="Select role">
+              <option value="VOLUNTEER">Volunteer</option>
+              <option value="MODERATOR">Moderator</option>
+            </select>
+          </div>
+          <div class="col-sm-3"><button class="bc-btn bc-btn--navy w-100" name="mode" value="grant" type="submit">Grant</button></div>
+          <div class="col-sm-3"><button class="bc-btn bc-btn--outline w-100" name="mode" value="revoke" type="submit">Revoke</button></div>
+        </form>
+        <p class="small text-muted mb-1"><strong>Volunteers:</strong> {% for v in volunteers %}{{ v.display_name }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</p>
+        <p class="small text-muted mb-0"><strong>Moderators:</strong> {% for m in moderators %}{{ m.display_name }}{% if not forloop.last %}, {% endif %}{% empty %}None{% endfor %}</p>
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="bc-card h-100">
+        <h2 class="h5 mb-3">Recent Audit Events</h2>
+        {% if audit_events %}
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr><th>Action</th><th>Resource</th><th>Time</th></tr></thead>
+            <tbody>
+              {% for ev in audit_events %}
+              <tr>
+                <td><code>{{ ev.action }}</code></td>
+                <td>{{ ev.resource_type }}</td>
+                <td>{{ ev.created_at|date:"M j, H:i" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="bc-empty-state"><h3>No audit events yet</h3><p>Security and governance actions will appear here.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

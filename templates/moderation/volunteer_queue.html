@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Volunteer Queue · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="bc-fade-in">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Volunteer operations</p>
+      <h1 class="bc-page-title">Assigned Moderation Queue</h1>
+      <p class="bc-page-subtitle">Review user reports assigned to you and escalate cases requiring moderator action.</p>
+    </div>
+  </div>
+  {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+  {% if reports %}
+  <div class="bc-table-wrap">
+    <table class="bc-table">
+      <thead><tr><th>Reason</th><th>Status</th><th>Submitted</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for report in reports %}
+        <tr>
+          <td><strong>{{ report.get_reason_display }}</strong></td>
+          <td><span class="bc-pill bc-pill--navy">{{ report.get_status_display }}</span></td>
+          <td>{{ report.created_at|date:"M j, Y H:i" }}</td>
+          <td><a class="bc-btn bc-btn--outline" href="{% url 'moderation:volunteer_detail' report.pk %}">Review</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="bc-empty-state">
+    <h3>No reports currently assigned to you</h3>
+    <p>When a moderator or administrator assigns a user report to your triage queue, it will appear here.</p>
+    <div class="text-start mx-auto mt-3" style="max-width: 520px;">
+      <p class="small fw-semibold mb-2 text-secondary">Volunteer moderation responsibilities:</p>
+      <ul class="small text-muted mb-0 ps-3">
+        <li>Review assigned report details and verify context objectively.</li>
+        <li>Add a clear triage note and <strong>Escalate to Moderator</strong> when action is needed.</li>
+        <li>Account suspension, report resolution, and platform analytics remain restricted to Moderators and Super Admins.</li>
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

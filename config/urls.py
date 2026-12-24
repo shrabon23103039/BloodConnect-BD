@@ -20,6 +20,7 @@ from django.views.generic import TemplateView
 
 from apps.connections import views as connection_views
 from apps.accounts import views as account_views
+from apps.organizations import admin_views as org_admin_views
 from config.health import liveness, readiness
 from config.views import home, location_demo
 
@@ -43,6 +44,18 @@ urlpatterns = [
     path("app/notifications/", include("apps.notifications.urls")),
     path("app/moderation/", include("apps.moderation.urls")),
     path("app/operations/", include("apps.analytics.urls")),
+    path("app/organization/", include("apps.organizations.urls")),
+    path("app/admin-console/", org_admin_views.superadmin_console, name="superadmin_console"),
+    path(
+        "app/admin-console/organizations/<uuid:org_id>/<str:action>/",
+        org_admin_views.superadmin_verify_org,
+        name="superadmin_verify_org",
+    ),
+    path(
+        "app/admin-console/roles/",
+        org_admin_views.superadmin_assign_role,
+        name="superadmin_assign_role",
+    ),
     path(
         "app/connections/chat/",
         connection_views.connection_inbox,

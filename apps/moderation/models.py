@@ -51,6 +51,15 @@ class UserReport(models.Model):
         on_delete=models.PROTECT,
         related_name="assigned_user_reports",
     )
+    escalated_at = models.DateTimeField(null=True, blank=True)
+    escalated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="escalated_user_reports",
+    )
+    escalation_note = models.CharField(max_length=1000, null=True, blank=True)
     resolution_note = models.CharField(max_length=1000, null=True, blank=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
     resolved_at = models.DateTimeField(null=True, blank=True)

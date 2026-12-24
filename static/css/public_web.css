@@ -291,3 +291,53 @@ body.public-site .footer-copyright { margin: 0; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   body.public-site *, body.public-site *::before, body.public-site *::after { transition-duration: .01ms !important; }
 }
+
+
+/* Phase 4 Healthcare SaaS Landing Enhancements */
+.landing-quick-search {
+  margin-top: 1.5rem;
+  padding: 1rem 1.15rem;
+  border-color: var(--bc-border);
+  box-shadow: var(--bc-shadow-sm);
+}
+
+.landing-quick-search__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.landing-quick-search__field {
+  flex: 1 1 210px;
+}
+
+.landing-quick-search__field label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--bc-navy-900);
+  margin-bottom: 0.35rem;
+}
+
+.landing-quick-search__submit {
+  flex: 0 0 auto;
+}
+
+.landing-trust-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--bc-text-secondary);
+}
+
+.landing-trust-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}

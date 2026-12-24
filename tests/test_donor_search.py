@@ -260,16 +260,14 @@ class DonorSearchTests(TestCase):
         self.assertNotContains(html_response, "Private synthetic area")
         self.assertEqual(api_response.json()["count"], 0)
 
-    def test_search_exposes_list_and_location_preview_without_donor_markers(self):
+    def test_search_exposes_list_without_donor_markers(self):
         profile = self.make_profile(2)
 
         response = self.client.get(reverse("donors:search"))
         content = response.content.decode()
 
-        self.assertContains(response, "List view")
-        self.assertContains(response, "Map view")
-        self.assertContains(response, "Donor locations are not plotted")
-        self.assertContains(response, "No donor markers or distances are available")
+        self.assertContains(response, "Matching Donors")
+        self.assertContains(response, "Nearby GPS or radius matching is currently unavailable")
         self.assertContains(response, profile.get_availability_status_display())
         self.assertContains(response, profile.public_alias)
         self.assertNotContains(response, "data-donor-marker")
@@ -305,7 +303,7 @@ class DonorSearchTests(TestCase):
         self.assertTrue(response.context["invalid_filters"])
         self.assertEqual(response.context["page_obj"].paginator.count, 0)
 
-    def test_location_first_page_keeps_location_and_radius_out_of_admin_get(self):
+    def test_simplified_search_page_omits_map_and_radius_controls(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
@@ -315,17 +313,17 @@ class DonorSearchTests(TestCase):
         dashboard_start = content.index('class="donor-search__dashboard"')
         search_card = content.index('class="donor-search__search-card card"', dashboard_start)
         advanced_filters = content.index('class="donor-search__advanced"', search_card)
-        map_column = content.index('class="donor-search__map-column card"', search_card)
-        results_toolbar = content.index('class="donor-search__results-toolbar"', map_column)
+        results_toolbar = content.index('class="donor-search__results-toolbar"', advanced_filters)
         results = content.index('id="donor-search-results"')
         form_end = content.index("</form>", dashboard_start)
         self.assertLess(dashboard_start, search_card)
         self.assertLess(search_card, advanced_filters)
-        self.assertLess(advanced_filters, map_column)
-        self.assertLess(map_column, results_toolbar)
+        self.assertLess(advanced_filters, results_toolbar)
         self.assertLess(results_toolbar, form_end)
         self.assertLess(results, results_toolbar)
         self.assertLess(results, form_end)
+        self.assertNotIn("donor-search__map-column", content)
+        self.assertNotIn("Radius preview", content)
         self.assertEqual(content[dashboard_start:form_end].count('type="submit"'), 1)
         self.assertIn('id="donor-search-results"', content)
         self.assertIn(
@@ -338,18 +336,11 @@ class DonorSearchTests(TestCase):
         for value in ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"):
             self.assertIn(f'value="{value}"', content)
         self.assertIn('<option value="" selected>', content)
-        self.assertIn('data-radius="5"', content)
-        self.assertIn('data-radius="10"', content)
-        self.assertIn('data-radius="20"', content)
-        self.assertIn('data-radius="50"', content)
-        self.assertIn("Radius preview", content)
-        self.assertIn("Visual preview only. Nearby matching is unavailable", content)
-        self.assertIn('type="search"', content)
-        self.assertIn('placeholder="Search address or area"', content)
-        self.assertIn('data-role="search-address"', content)
-        self.assertIn('data-role="place-suggestions"', content)
-        self.assertIn('data-role="use-my-location"', content)
-        self.assertIn('data-role="confirm-location"', content)
+        for radius in ("5", "10", "20", "50"):
+            self.assertNotIn(f'data-radius="{radius}"', content)
+        self.assertNotIn("Radius preview", content)
+        self.assertNotIn('data-role="use-my-location"', content)
+        self.assertIn("Nearby GPS or radius matching is currently unavailable", content)
         self.assertIn('type="submit"', content)
         self.assertIn("Search donors", content)
         self.assertIn('name="division"', content)
@@ -369,24 +360,24 @@ class DonorSearchTests(TestCase):
         self.assertContains(response, "No donors found")
 
     @override_settings(DEBUG=True, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-restricted-browser-key")
-    def test_find_donor_page_uses_only_the_configured_browser_key(self):
+    def test_find_donor_page_omits_browser_key_after_map_removal(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
-        self.assertIn('data-google-maps-api-key="synthetic-restricted-browser-key"', content)
-        self.assertEqual(content.count("synthetic-restricted-browser-key"), 1)
+        self.assertNotIn("synthetic-restricted-browser-key", content)
 
     @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="")
     def test_find_donor_page_does_not_render_browser_key_when_unconfigured(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'data-google-maps-api-key=""')
+        self.assertNotContains(response, "data-google-maps-api-key")
 
     @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-staging-browser-key")
-    def test_find_donor_page_renders_browser_key_when_configured_without_debug(self):
-        response = self.client.get(reverse("donors:search"))
+    def test_profile_page_renders_browser_key_when_configured_without_debug(self):
+        self.client.force_login(self.make_user(99))
+        response = self.client.get(reverse("donors:profile"))
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()

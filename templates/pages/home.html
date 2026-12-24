@@ -1,14 +1,38 @@
 {% extends "base.html" %}
-{% block title %}BloodConnect BD — Find a way to connect{% endblock %}
+{% block title %}BloodConnect BD — Find blood. Connect responsibly.{% endblock %}
 {% block content %}
 <div class="landing-page">
-  <section class="hero-section landing-hero" aria-labelledby="landing-title">
+  <section class="hero-section landing-hero bc-fade-in" aria-labelledby="landing-title">
     <div class="landing-hero__scene" aria-hidden="true"></div>
     <div class="container hero-grid landing-hero__grid">
       <div class="hero-copy landing-hero__copy">
         <p class="eyebrow landing-eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Community-led donor discovery</p>
         <h1 id="landing-title">Make it easier<br>to <span class="text-brand">reach a</span><br><span class="text-brand">potential donor.</span></h1>
-        <p class="hero-lede">Search for potential blood donors by blood group and area, then request contact with the donor's consent.</p>
+        <p class="hero-lede">Browse available donors by blood group and administrative area without creating an account. Contact details stay private until the donor accepts your request.</p>
+
+        <form method="get" action="{% url 'donors:search' %}" class="landing-quick-search bc-card" aria-label="Quick donor search">
+          <div class="landing-quick-search__fields">
+            <div class="landing-quick-search__field">
+              <label for="landing-blood-group">Blood group needed</label>
+              <select id="landing-blood-group" name="blood_group" class="form-select">
+                <option value="">Any blood group</option>
+                <option value="A+">A+</option>
+                <option value="A-">A−</option>
+                <option value="B+">B+</option>
+                <option value="B-">B−</option>
+                <option value="AB+">AB+</option>
+                <option value="AB-">AB−</option>
+                <option value="O+">O+</option>
+                <option value="O-">O−</option>
+              </select>
+            </div>
+            <button type="submit" class="bc-btn bc-btn--primary landing-quick-search__submit">
+              <span>Find Donors</span>
+              <span aria-hidden="true">&rarr;</span>
+            </button>
+          </div>
+        </form>
+
         <div class="hero-actions landing-hero__actions">
           <a class="btn btn-brand landing-button landing-button--primary" href="{% url 'accounts:register' %}">
             <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"></circle><path d="M2.5 20c.4-4 2.7-6 6.5-6 2.2 0 3.9.7 5 2M18 13v8m-4-4h8"></path></svg>
@@ -19,10 +43,12 @@
             <span>See how it works</span>
           </a>
         </div>
+        {% if not has_reviewed_area_filters %}
         <p class="hero-note landing-hero__note">
           <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 10.8v5.4M12 7.8h.01"></path></svg>
           <span>Discovery workflows are implemented. Reviewed Bangladesh location data is not yet loaded.</span>
         </p>
+        {% endif %}
       </div>
 
       <aside class="hero-card landing-consent-card" aria-labelledby="landing-consent-title">
@@ -32,6 +58,11 @@
         <p class="card-kicker">Consent comes first</p>
         <h2 id="landing-consent-title">Your details stay private until you choose to connect.</h2>
         <p>Donor contact information is shared only after the donor accepts a contact request, and only through the contact methods they chose to share.</p>
+        <ul class="landing-trust-list">
+          <li><span class="bc-pill bc-pill--teal">Guest search</span> No signup needed to browse</li>
+          <li><span class="bc-pill bc-pill--navy">Verified accounts</span> OTP &amp; Google sign-in</li>
+          <li><span class="bc-pill bc-pill--crimson">Direct contact</span> Guided 1-step request</li>
+        </ul>
         <a href="{% url 'privacy' %}" class="text-link">How privacy works <span aria-hidden="true">&rarr;</span></a>
         <div class="card-decoration" aria-hidden="true"></div>
       </aside>
@@ -43,28 +74,28 @@
       <div class="section-heading landing-section-heading">
         <p class="eyebrow">A clear, consent-led process</p>
         <h2 id="landing-steps-title">Three steps to start a conversation</h2>
-        <p>BloodConnect BD helps people coordinate contact. It does not arrange or guarantee a donation.</p>
+        <p>BloodConnect BD helps people coordinate contact responsibly. It does not arrange or guarantee a donation.</p>
       </div>
       <ol class="landing-step-grid">
         <li>
-          <article class="step-card landing-step-card">
+          <article class="step-card landing-step-card bc-card--interactive">
             <span class="step-number" aria-hidden="true">01</span>
             <span class="landing-step-card__icon" aria-hidden="true"><svg focusable="false" viewBox="0 0 32 32"><path d="M16 15.5a5.2 5.2 0 1 0 0-10.4 5.2 5.2 0 0 0 0 10.4ZM5.5 27c.4-5.2 4.8-8 10.5-8s10.1 2.8 10.5 8M25 7.2a4.3 4.3 0 0 1 0 8.3M27 19c2.4 1.1 3.7 3.1 4 6.2"></path></svg></span>
-            <div><h3>Find potential donors</h3><p>Filter by the exact blood group and a broad area. Only visible, available profiles with current discovery consent are shown.</p></div>
+            <div><h3>Find potential donors</h3><p>Filter by exact blood group and administrative area without logging in. Only available profiles with current discovery consent appear.</p></div>
           </article>
         </li>
         <li>
-          <article class="step-card landing-step-card">
+          <article class="step-card landing-step-card bc-card--interactive">
             <span class="step-number" aria-hidden="true">02</span>
             <span class="landing-step-card__icon" aria-hidden="true"><svg focusable="false" viewBox="0 0 32 32"><path d="M5 6.5h22v16H16l-7.5 5v-5H5z"></path><path d="M10 12h12M10 17h8"></path></svg></span>
-            <div><h3>Request contact</h3><p>Send a contact request with relevant context. A request does not reveal a donor's private phone number or email.</p></div>
+            <div><h3>Request contact</h3><p>Sign in and submit a guided contact request directly from a donor card. Your request never exposes donor contact details prematurely.</p></div>
           </article>
         </li>
         <li>
-          <article class="step-card landing-step-card">
+          <article class="step-card landing-step-card bc-card--interactive">
             <span class="step-number" aria-hidden="true">03</span>
             <span class="landing-step-card__icon" aria-hidden="true"><svg focusable="false" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"></circle><path d="m10.5 16.2 3.7 3.7 7.5-8"></path></svg></span>
-            <div><h3>The donor decides</h3><p>The donor can accept or decline. After acceptance, only the contact methods they chose to share may be shown.</p></div>
+            <div><h3>The donor decides</h3><p>Once the donor accepts, private real-time chat and any donor-consented phone or email channels become available.</p></div>
           </article>
         </li>
       </ol>

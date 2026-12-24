@@ -3,9 +3,28 @@
   <p class="app-nav-label">Workspace</p>
   <a class="app-nav-link{% if current.url_name == 'home' %} is-active{% endif %}" data-nav-icon="dashboard" title="Dashboard" href="{% url 'home' %}"{% if current.url_name == 'home' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Dashboard</a>
   <a class="app-nav-link{% if current.namespace == 'donors' and current.url_name == 'search' %} is-active{% endif %}" data-nav-icon="search" title="Find donors" href="{% url 'donors:search' %}"{% if current.namespace == 'donors' and current.url_name == 'search' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Find donors</a>
-  <a class="app-nav-link{% if current.namespace == 'requests' or current.namespace == 'connections' or current.url_name == 'connection_detail' %} is-active{% endif %}" data-nav-icon="requests" title="Requests" href="{% url 'requests:list' %}"{% if current.namespace == 'requests' or current.namespace == 'connections' or current.url_name == 'connection_detail' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Requests</a>
+  <a class="app-nav-link{% if current.namespace == 'connections' or current.namespace == 'requests' or current.url_name == 'connection_detail' %} is-active{% endif %}" data-nav-icon="requests" title="Contact requests" href="{% url 'connections:outgoing' %}"{% if current.namespace == 'connections' or current.namespace == 'requests' or current.url_name == 'connection_detail' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Contact requests</a>
   <a class="app-nav-link{% if current.url_name == 'connection_inbox' or current.url_name == 'connection_conversation' %} is-active{% endif %}" data-nav-icon="chat" title="Chat" href="{% url 'connection_inbox' %}" aria-label="{% if unread_chat_notification_count %}Chat inbox, {{ unread_chat_notification_count }} unread message notifications{% else %}Chat inbox{% endif %}"{% if current.url_name == 'connection_inbox' or current.url_name == 'connection_conversation' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Chat{% if unread_chat_notification_count %}<span class="app-nav-badge" aria-hidden="true">{{ unread_chat_notification_count }}</span>{% endif %}</a>
+  {% if has_donor_profile or not is_organization_user and not is_volunteer and not is_moderator and not is_superadmin %}
   <a class="app-nav-link{% if current.namespace == 'donors' and current.url_name == 'profile' %} is-active{% endif %}" data-nav-icon="profile" title="Donor profile" href="{% url 'donors:profile' %}"{% if current.namespace == 'donors' and current.url_name == 'profile' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Donor profile</a>
+  {% endif %}
+  {% if is_organization_user %}
+  <a class="app-nav-link{% if current.namespace == 'organizations' %} is-active{% endif %}" data-nav-icon="requests" title="Hospital / Blood Bank" href="{% url 'organizations:dashboard' %}"{% if current.namespace == 'organizations' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Organization</a>
+  {% endif %}
+
+  {% if is_volunteer or is_moderator or is_superadmin %}
+  <p class="app-nav-label app-nav-secondary-label">Operations</p>
+  {% if is_volunteer %}
+  <a class="app-nav-link{% if current.url_name == 'volunteer_queue' or current.url_name == 'volunteer_detail' %} is-active{% endif %}" data-nav-icon="requests" title="Volunteer queue" href="{% url 'moderation:volunteer_queue' %}"{% if current.url_name == 'volunteer_queue' or current.url_name == 'volunteer_detail' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Volunteer queue</a>
+  {% endif %}
+  {% if is_moderator %}
+  <a class="app-nav-link{% if current.namespace == 'moderation' and current.url_name != 'volunteer_queue' and current.url_name != 'volunteer_detail' %} is-active{% endif %}" data-nav-icon="privacy" title="Moderation" href="{% url 'moderation:list' %}"{% if current.namespace == 'moderation' and current.url_name != 'volunteer_queue' and current.url_name != 'volunteer_detail' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Moderation</a>
+  <a class="app-nav-link{% if current.namespace == 'analytics' %} is-active{% endif %}" data-nav-icon="dashboard" title="Operations analytics" href="{% url 'analytics:operational_dashboard' %}"{% if current.namespace == 'analytics' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Operations</a>
+  {% endif %}
+  {% if is_superadmin %}
+  <a class="app-nav-link{% if current.url_name == 'superadmin_console' %} is-active{% endif %}" data-nav-icon="account" title="Super Admin" href="{% url 'superadmin_console' %}"{% if current.url_name == 'superadmin_console' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Super Admin</a>
+  {% endif %}
+  {% endif %}
 
   <p class="app-nav-label app-nav-secondary-label">Settings</p>
   <a class="app-nav-link{% if current.namespace == 'governance' %} is-active{% endif %}" data-nav-icon="privacy" title="Privacy settings" href="{% url 'governance:privacy_settings' %}"{% if current.namespace == 'governance' %} aria-current="page"{% endif %}{% if mobile %} data-bs-dismiss="offcanvas"{% endif %}>Privacy settings</a>

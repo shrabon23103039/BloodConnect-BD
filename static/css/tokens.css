@@ -1,0 +1,98 @@
+/* BloodConnectBD — Healthcare SaaS Design Tokens */
+:root {
+  color-scheme: light;
+
+  /* Brand & Trust Palette */
+  --bc-navy-950: #0B192E;
+  --bc-navy-900: #0F2342;
+  --bc-navy-800: #16315B;
+  --bc-navy-700: #234375;
+  --bc-navy-100: #E2E8F0;
+
+  /* Restrained Blood-Red Accent */
+  --bc-crimson: #C8101E;
+  --bc-crimson-hover: #A20B17;
+  --bc-crimson-soft: #FEF2F2;
+  --bc-crimson-border: #FECACA;
+
+  /* Neutral Surfaces & Text */
+  --bc-bg-page: #F8FAFC;
+  --bc-bg-surface: #FFFFFF;
+  --bc-bg-subtle: #F1F5F9;
+  --bc-border: #E2E8F0;
+  --bc-border-strong: #CBD5E1;
+  --bc-text: #0F172A;
+  --bc-text-secondary: #334155;
+  --bc-text-muted: #64748B;
+
+  /* Status Semantics */
+  --bc-teal: #0D9488;
+  --bc-teal-dark: #0F766E;
+  --bc-teal-soft: #F0FDFA;
+  --bc-success: #067647;
+  --bc-success-soft: #ECFDF3;
+  --bc-warning: #B45309;
+  --bc-warning-soft: #FFFBEB;
+  --bc-danger: #B42318;
+  --bc-danger-soft: #FEF3F2;
+  --bc-info: #1D4ED8;
+  --bc-info-soft: #EFF6FF;
+
+  /* Legacy Variable Bridges */
+  --brand-crimson: var(--bc-crimson);
+  --brand-crimson-hover: var(--bc-crimson-hover);
+  --brand-burgundy: var(--bc-navy-900);
+  --brand-burgundy-deep: var(--bc-navy-950);
+  --brand-ink: var(--bc-text);
+  --brand-bg: var(--bc-bg-page);
+  --brand-surface: var(--bc-bg-surface);
+  --brand-muted: var(--bc-text-muted);
+  --brand-border: var(--bc-border);
+  --brand-soft: var(--bc-crimson-soft);
+  --brand-focus: var(--bc-info);
+
+  /* Typography */
+  --bc-font-sans: Inter, "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--bc-font-sans);
+
+  /* Spacing Scale */
+  --bc-space-1: 0.25rem;
+  --bc-space-2: 0.5rem;
+  --bc-space-3: 0.75rem;
+  --bc-space-4: 1rem;
+  --bc-space-5: 1.25rem;
+  --bc-space-6: 1.5rem;
+  --bc-space-8: 2rem;
+  --bc-space-10: 2.5rem;
+  --bc-space-12: 3rem;
+
+  /* Radii */
+  --bc-radius-sm: 8px;
+  --bc-radius-md: 12px;
+  --bc-radius-lg: 16px;
+  --bc-radius-pill: 9999px;
+
+  /* Shadows */
+  --bc-shadow-xs: 0 1px 2px rgb(15 23 42 / 5%);
+  --bc-shadow-sm: 0 2px 8px rgb(15 23 42 / 6%);
+  --bc-shadow-md: 0 12px 28px rgb(15 23 42 / 9%);
+
+  /* Motion */
+  --bc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --bc-duration-fast: 150ms;
+  --bc-duration-base: 220ms;
+
+  /* Z-index */
+  --bc-z-topbar: 1010;
+  --bc-z-sidebar: 1020;
+  --bc-z-toast: 1080;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

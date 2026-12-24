@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Assigned Report · Volunteer Triage · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="bc-fade-in">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Volunteer triage</p>
+      <h1 class="bc-page-title">{{ report.get_reason_display }}</h1>
+      <p class="bc-page-subtitle">Submitted {{ report.created_at|date:"M j, Y H:i" }} · Status: {{ report.get_status_display }}</p>
+    </div>
+    <a class="bc-btn bc-btn--outline" href="{% url 'moderation:volunteer_queue' %}">Back to queue</a>
+  </div>
+  {% if messages %}{% for message in messages %}<div class="alert alert-danger" role="alert">{{ message }}</div>{% endfor %}{% endif %}
+  <div class="bc-card mb-4">
+    <h2 class="h6 text-muted text-uppercase">Report description</h2>
+    <p class="mb-0">{{ report.description }}</p>
+  </div>
+  <form method="post" action="{% url 'moderation:volunteer_escalate' report.pk %}" class="bc-card">
+    {% csrf_token %}
+    <h2 class="h5 mb-2">Escalate to Moderator</h2>
+    <p class="text-muted small">Volunteers cannot resolve or dismiss reports. Add a triage note to escalate this report to moderators.</p>
+    <div class="mb-3">
+      <label for="escalation_note" class="form-label">Escalation note</label>
+      <textarea id="escalation_note" name="escalation_note" class="form-control" rows="3" maxlength="1000" required></textarea>
+    </div>
+    <button class="bc-btn bc-btn--primary" type="submit">Escalate to Moderator</button>
+  </form>
+</section>
+{% endblock %}
