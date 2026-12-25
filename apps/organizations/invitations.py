@@ -8,7 +8,7 @@ import secrets
 
 from django.conf import settings
 from django.contrib.auth.models import Group
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import DisallowedHost, PermissionDenied, ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.db import IntegrityError, transaction
 from django.template.loader import render_to_string
@@ -72,8 +72,11 @@ def _trusted_base_url(request=None) -> str:
             if hostname in {h.lower() for h in allowed_hosts} or hostname in {"127.0.0.1", "localhost"}:
                 scheme = "https" if request.is_secure() else "http"
                 return f"{scheme}://{host}"
-        except Exception:
-            pass
+        except DisallowedHost:
+            email_logger.warning(
+                "Invalid or disallowed request host while building invitation URL; using configured fallback.",
+                extra={"event": "invitation_url_host_fallback"},
+            )
     if allowed_hosts:
         host = allowed_hosts[0]
         scheme = "http" if host in {"127.0.0.1", "localhost"} else "https"
