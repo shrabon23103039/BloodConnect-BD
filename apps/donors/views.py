@@ -21,12 +21,10 @@ from apps.accounts.privacy import mask_phone_number
 from apps.accounts.throttling import limited_by_ip
 from apps.donors.forms import DonorProfileForm
 from apps.donors.models import AvailabilityStatus, DonorProfile
-from apps.donors.search_forms import (
-    DONOR_LOCATION_SEARCH_PARAMS,
-    DonorSearchForm,
-)
+from apps.donors.search_forms import DEFAULT_DONOR_SEARCH_RADIUS_KM, DonorSearchForm
 from apps.donors.services import (
     deactivate_donor_profile,
+    filter_discoverable_donors_by_location,
     pause_donor_profile,
     save_donor_profile,
 )
@@ -38,58 +36,55 @@ DONOR_SEARCH_PAGE_SIZE = 20
 @limited_by_ip(scope="donor-search", limit=30, window_seconds=60)
 def donor_search(request):
     form = DonorSearchForm(request.GET or None)
-    location_search_requested = any(
-        name in request.GET for name in DONOR_LOCATION_SEARCH_PARAMS
-    )
-    if location_search_requested:
-        form.add_error(
-            None,
-            "Nearby donor matching is unavailable. Search by an administrative area instead.",
-        )
     profiles = DonorProfile.objects.none()
-    if not form.is_bound or (form.is_valid() and not location_search_requested):
+    has_location_filter = False
+    search_location_label = ""
+    selected_radius = ""
+
+    if not form.is_bound or form.is_valid():
         base_qs = DonorProfile.objects.filter(
             availability_status=AvailabilityStatus.AVAILABLE
         )
         filters = form.cleaned_data if form.is_bound else {}
-        for field in (
-            "blood_group", "division", "district", "upazila", "union",
-            "city_corporation", "city_zone", "ward",
-        ):
-            value = filters.get(field)
-            if value:
-                base_qs = base_qs.filter(**{field: value})
-        availability = filters.get("availability")
-        if availability:
-            base_qs = base_qs.filter(availability_status=availability)
+        if filters.get("blood_group"):
+            base_qs = base_qs.filter(blood_group=filters["blood_group"])
+        if filters.get("availability"):
+            base_qs = base_qs.filter(availability_status=filters["availability"])
 
-        profiles = (
+        base_qs = (
             base_qs.discoverable()
-            .select_related(
-                "division", "district", "upazila", "union",
-                "city_corporation", "city_zone", "ward",
-            )
+            .select_related("district")
             .only(
                 "id",
                 "public_alias",
                 "blood_group",
                 "availability_status",
-                "division__name_en",
+                "donation_area_label",
+                "donation_area_latitude",
+                "donation_area_longitude",
                 "district__name_en",
-                "upazila__name_en",
-                "union__name_en",
-                "city_corporation__name_en",
-                "city_zone__name_en",
-                "ward__name_en",
             )
-            .order_by("district__name_en", "public_alias", "id")
         )
+
+        latitude = filters.get("latitude")
+        longitude = filters.get("longitude")
+        if latitude is not None and longitude is not None:
+            has_location_filter = True
+            selected_radius = filters.get("radius_km") or DEFAULT_DONOR_SEARCH_RADIUS_KM
+            search_location_label = filters.get("location_label") or "Selected area"
+            profiles = filter_discoverable_donors_by_location(
+                base_qs,
+                latitude=float(latitude),
+                longitude=float(longitude),
+                radius_km=float(selected_radius),
+            )
+        else:
+            profiles = base_qs.order_by("public_alias", "id")
+
     paginator = Paginator(profiles, DONOR_SEARCH_PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
     query_params = request.GET.copy()
     query_params.pop("page", None)
-    for name in DONOR_LOCATION_SEARCH_PARAMS:
-        query_params.pop(name, None)
     return render(
         request,
         "donors/search.html",
@@ -97,8 +92,10 @@ def donor_search(request):
             "form": form,
             "page_obj": page_obj,
             "query_string": urlencode(query_params),
-            "invalid_filters": form.is_bound
-            and (not form.is_valid() or location_search_requested),
+            "invalid_filters": form.is_bound and not form.is_valid(),
+            "has_location_filter": has_location_filter,
+            "search_location_label": search_location_label,
+            "selected_radius": selected_radius,
             "google_maps_browser_api_key": getattr(
                 settings, "GOOGLE_MAPS_BROWSER_API_KEY", ""
             ),

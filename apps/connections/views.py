@@ -23,6 +23,7 @@ from apps.connections.models import (
 )
 from apps.connections.services import (
     create_contact_request,
+    create_direct_contact_request,
     get_conversation_for_participant,
     get_conversations_for_participant,
     get_disclosed_contact_channels,
@@ -87,10 +88,16 @@ def create_contact_request_view(request):
         )
         if form.is_valid():
             try:
-                contact_request = create_contact_request(
+                existing_request = form.cleaned_data.get("blood_request")
+                contact_request = create_direct_contact_request(
                     recipient=request.user,
                     donor_profile_id=form.cleaned_data["donor_profile"].pk,
-                    blood_request_id=form.cleaned_data["blood_request"].pk,
+                    blood_request_id=existing_request.pk if existing_request else None,
+                    blood_group=form.cleaned_data.get("blood_group"),
+                    units_requested=form.cleaned_data.get("units_requested") or 1,
+                    required_at=form.cleaned_data.get("required_at"),
+                    urgency=form.cleaned_data.get("urgency"),
+                    facility_name=form.cleaned_data.get("facility_name", ""),
                     message=form.cleaned_data["message"],
                 )
             except ValidationError as error:

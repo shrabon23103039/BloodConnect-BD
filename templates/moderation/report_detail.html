@@ -1,24 +1,77 @@
 {% extends "base.html" %}
-{% block title %}Review report | BloodConnect BD{% endblock %}
+{% block title %}Review report · BloodConnect BD{% endblock %}
 {% block content %}
-<section class="container py-5" aria-labelledby="page-title">
-  <h1 id="page-title">Review report</h1>
-  <dl class="row">
-    <dt class="col-sm-3">Reason</dt><dd class="col-sm-9">{{ report.get_reason_display }}</dd>
-    <dt class="col-sm-3">Details</dt><dd class="col-sm-9">{{ report.description|linebreaksbr }}</dd>
-    <dt class="col-sm-3">Status</dt><dd class="col-sm-9">{{ report.get_status_display }}</dd>
-    <dt class="col-sm-3">Submitted</dt><dd class="col-sm-9">{{ report.created_at|date:"Y-m-d H:i" }}</dd>
-    {% if report.resolution_note %}<dt class="col-sm-3">Resolution reason</dt><dd class="col-sm-9">{{ report.resolution_note|linebreaksbr }}</dd>{% endif %}
-  </dl>
-  {% if form.fields.status.choices %}
-    <h2>Update status</h2>
-    <form method="post" action="{% url 'moderation:transition' report_id=report.pk %}">
-      {% csrf_token %}
-      {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{% for error in field.errors %}<div class="text-danger">{{ error }}</div>{% endfor %}</div>{% endfor %}
-      {% for error in form.non_field_errors %}<p class="text-danger">{{ error }}</p>{% endfor %}
-      <button class="btn btn-primary" type="submit">Save decision</button>
-    </form>
-  {% else %}<p>This report is closed. Its status cannot be changed.</p>{% endif %}
-  <a href="{% url 'moderation:list' %}">Back to report queue</a>
+<section class="bc-fade-in" aria-labelledby="page-title">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Moderation review</p>
+      <h1 id="page-title" class="bc-page-title">{{ report.get_reason_display }}</h1>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        {% if report.status == 'OPEN' or report.status == 'UNDER_REVIEW' %}
+          <span class="bc-status-pill bc-status-pill--pending">{{ report.get_status_display }}</span>
+        {% elif report.status == 'RESOLVED' %}
+          <span class="bc-status-pill bc-status-pill--verified">{{ report.get_status_display }}</span>
+        {% else %}
+          <span class="bc-status-pill bc-status-pill--neutral">{{ report.get_status_display }}</span>
+        {% endif %}
+        {% if report.escalated_at or report.escalation_note %}
+          <span class="bc-badge bc-badge--danger">Escalated</span>
+        {% endif %}
+        {% if report.reason == 'SAFETY_CONCERN' or report.reason == 'HARASSMENT' %}
+          <span class="bc-badge bc-badge--crimson">High priority</span>
+        {% endif %}
+        <span class="small text-muted">Submitted {{ report.created_at|date:"M j, Y · H:i" }}</span>
+      </div>
+    </div>
+    <a class="bc-btn bc-btn--outline" href="{% url 'moderation:list' %}">Back to report queue</a>
+  </div>
+
+  {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+
+  <div class="bc-card mb-4">
+    <h2 class="h5 mb-3">Report Details</h2>
+    <dl class="row mb-0">
+      <dt class="col-sm-3 text-muted">Reason</dt><dd class="col-sm-9">{{ report.get_reason_display }}</dd>
+      <dt class="col-sm-3 text-muted">Details</dt><dd class="col-sm-9">{{ report.description|linebreaksbr }}</dd>
+      <dt class="col-sm-3 text-muted">Status</dt><dd class="col-sm-9">{{ report.get_status_display }}</dd>
+      <dt class="col-sm-3 text-muted">Submitted</dt><dd class="col-sm-9">{{ report.created_at|date:"Y-m-d H:i" }}</dd>
+      {% if report.assigned_admin %}<dt class="col-sm-3 text-muted">Assigned volunteer</dt><dd class="col-sm-9">{{ report.assigned_admin.display_name|default:"Volunteer" }}</dd>{% endif %}
+      {% if report.resolution_note %}<dt class="col-sm-3 text-muted">Resolution reason</dt><dd class="col-sm-9">{{ report.resolution_note|linebreaksbr }}</dd>{% endif %}
+    </dl>
+  </div>
+
+  {% if report.escalation_note or report.escalated_at or report.escalated_by %}
+  <section class="bc-card mb-4" aria-labelledby="escalation-heading">
+    <div class="bc-card__header">
+      <h2 id="escalation-heading" class="h5 mb-0">Volunteer Escalation Details</h2>
+      <span class="bc-badge bc-badge--danger">Escalated for Moderator</span>
+    </div>
+    <dl class="row mb-0">
+      {% if report.escalated_by %}
+      <dt class="col-sm-3 text-muted">Escalated by</dt><dd class="col-sm-9">{{ report.escalated_by.display_name|default:"Volunteer" }}</dd>
+      {% endif %}
+      {% if report.escalated_at %}
+      <dt class="col-sm-3 text-muted">Escalated at</dt><dd class="col-sm-9">{{ report.escalated_at|date:"Y-m-d H:i" }}</dd>
+      {% endif %}
+      {% if report.escalation_note %}
+      <dt class="col-sm-3 text-muted">Escalation note</dt><dd class="col-sm-9">{{ report.escalation_note|linebreaksbr }}</dd>
+      {% endif %}
+    </dl>
+  </section>
+  {% endif %}
+
+  <div class="bc-card">
+    {% if form.fields.status.choices %}
+      <h2 class="h5 mb-3">Moderator Decision</h2>
+      <form method="post" action="{% url 'moderation:transition' report_id=report.pk %}">
+        {% csrf_token %}
+        {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{% for error in field.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>{% endfor %}
+        {% for error in form.non_field_errors %}<p class="text-danger small">{{ error }}</p>{% endfor %}
+        <button class="bc-btn bc-btn--primary" type="submit">Save decision</button>
+      </form>
+    {% else %}
+      <p class="mb-0 text-muted">This report is closed. Its status cannot be changed.</p>
+    {% endif %}
+  </div>
 </section>
 {% endblock %}

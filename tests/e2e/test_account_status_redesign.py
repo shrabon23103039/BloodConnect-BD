@@ -69,21 +69,19 @@ def test_registration_status_verification_request_and_code_flow(live_server):
         page.locator("input[name='accept_terms']").check()
         page.locator("input[name='accept_privacy']").check()
         page.get_by_role("button", name="Create account").click()
-        assert page.wait_for_url(f"**{reverse('accounts:registration_submitted')}") is None
-        assert page.get_by_role("heading", name="Account created — verification required").is_visible()
-        assert page.get_by_role("link", name="Continue to verification").is_visible()
-        assert page.get_by_role("link", name="Return home").is_visible()
-        assert page.locator(".navbar-nav a.btn-brand").get_attribute("aria-current") == "page"
+        assert page.wait_for_url(f"**{reverse('accounts:verify')}") is None
+        assert page.get_by_role("heading", name="Verify your email address").is_visible()
+        assert page.locator("[data-masked-identifier]").inner_text() == "st*****@example.test"
+        assert page.get_by_role("button", name="Verify Email").is_visible()
 
         for width in VIEWPORTS:
             page.set_viewport_size({"width": width, "height": 900})
-            _assert_no_overflow(page, f"submitted/{width}")
-            _capture(page, "submitted", width)
+            _assert_no_overflow(page, f"verify/{width}")
+            _capture(page, "verify", width)
         page.set_viewport_size({"width": 390, "height": 844})
-        _assert_axe_clean(page, axe_script, "submitted/mobile")
+        _assert_axe_clean(page, axe_script, "verify/mobile")
 
-        page.get_by_role("link", name="Continue to verification").click()
-        assert page.wait_for_url(f"**{reverse('accounts:verification_start')}") is None
+        page.goto(f"{live_server.url}{reverse('accounts:verification_start')}")
         assert page.get_by_role("heading", name="Request a verification code").is_visible()
         assert page.locator(".navbar-nav a.btn-brand").get_attribute("aria-current") == "page"
         identifier = page.locator("input[name='identifier']")
@@ -119,7 +117,7 @@ def test_registration_status_verification_request_and_code_flow(live_server):
         page.locator("input[name='code']").press_sequentially(wrong_code)
         page.get_by_role("button", name="Verify account").click()
         assert page.get_by_role("alert").get_by_text(
-            "The code is invalid, expired, or already used."
+            "The verification code is incorrect.", exact=False
         ).is_visible()
         ambiguous_paste_prevented = page.locator("input[name='code']").evaluate(
             """(input) => {

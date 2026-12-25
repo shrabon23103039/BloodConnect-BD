@@ -36,7 +36,7 @@ class AuthenticatedDashboardTests(TestCase):
         self.assertContains(response, 'aria-current="page"')
         for route in (
             "donors:search",
-            "requests:list",
+            "connections:outgoing",
             "connections:incoming",
             "notifications:list",
             "donors:profile",
@@ -46,12 +46,12 @@ class AuthenticatedDashboardTests(TestCase):
         ):
             self.assertContains(response, reverse(route))
         self.assertContains(response, 'method="post" action="/accounts/logout/"')
-        self.assertContains(response, "No blood requests yet")
+        self.assertContains(response, "No contact activity yet")
         self.assertContains(response, "Find donors")
         self.assertContains(response, reverse("connection_inbox"))
         self.assertContains(response, ">Chat</a>")
         self.assertContains(response, "Settings")
-        self.assertNotContains(response, ">Contact requests</a>")
+        self.assertContains(response, ">Contact requests</a>")
 
     def test_chat_sidebar_badge_counts_only_unread_connection_message_notifications(self):
         Notification.objects.create(
@@ -149,12 +149,11 @@ class AuthenticatedDashboardTests(TestCase):
         self.assertEqual(len(response.context["recent_requests"]), 1)
         self.assertEqual(response.context["recent_requests"][0].requester_id, self.user.pk)
         self.assertFalse(response.context["has_reviewed_area_filters"])
-        self.assertContains(response, "Test District")
         self.assertNotContains(response, "Area filters are not available yet")
         self.assertContains(response, 'id="app-profile-dropdown"')
 
-    def test_requests_area_keeps_blood_and_contact_workflows_together(self):
-        response = self.client.get(reverse("requests:list"))
+    def test_requests_area_keeps_contact_workflows_together(self):
+        response = self.client.get(reverse("connections:outgoing"))
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'aria-label="Requests workspace"')

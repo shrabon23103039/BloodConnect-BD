@@ -209,10 +209,10 @@ def test_three_signup_pages_render_and_complete_existing_flows(live_server, sett
         page.locator("input[name='accept_privacy']").check()
         page.get_by_role("button", name="Create pending account").click()
         assert page.wait_for_url(f"**{reverse('accounts:verify')}") is None
-        assert page.get_by_role("heading", name="Verify your account").is_visible()
+        assert page.get_by_role("heading", name="Verify your email address").is_visible()
         assert page.locator("input[name='code']").count() == 1
         assert page.locator("input[name='identifier']").get_attribute("type") == "hidden"
-        assert page.get_by_text(google_email).is_visible()
+        assert page.locator("[data-masked-identifier]").is_visible()
 
         for width in VIEWPORTS:
             page.set_viewport_size({"width": width, "height": 900})
@@ -230,23 +230,18 @@ def test_three_signup_pages_render_and_complete_existing_flows(live_server, sett
         page.set_viewport_size({"width": 1366, "height": 900})
         _assert_axe_clean(page, axe_script, "verify/desktop")
 
-        assert page.get_by_role("link", name="Request or resend a code").get_attribute(
-            "href"
-        ) == reverse("accounts:verification_start")
-        page.get_by_role("link", name="Request or resend a code").click()
-        assert page.url.endswith(reverse("accounts:verification_start"))
-        page.goto(f"{live_server.url}{reverse('accounts:verify')}", wait_until="domcontentloaded")
+        assert page.get_by_role("button", name="Resend code").is_visible()
         social_code = mock_verification_provider.messages[-1].code
         invalid_code = "999999" if social_code != "999999" else "000000"
         page.locator("input[name='code']").fill(invalid_code)
-        page.get_by_role("button", name="Verify account").click()
+        page.get_by_role("button", name="Verify Email").click()
         assert page.get_by_role("alert").is_visible()
         assert page.get_by_role("alert").get_by_text(
-            "The code is invalid, expired, or already used."
+            "The verification code is incorrect.", exact=False
         ).is_visible()
         _assert_axe_clean(page, axe_script, "verify/invalid-code")
         page.locator("input[name='code']").fill(social_code)
-        page.get_by_role("button", name="Verify account").click()
+        page.get_by_role("button", name="Verify Email").click()
         assert page.wait_for_url(f"**{reverse('accounts:login')}") is None
         assert page.get_by_role("status").get_by_text("Your email has been verified.").is_visible()
 

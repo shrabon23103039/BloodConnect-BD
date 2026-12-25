@@ -33,6 +33,12 @@ def create_user_report(*, reporter, reported_user_id, reason, description):
         raise ValidationError("This account is not available to report.")
     if reported_user.pk == reporter.pk:
         raise ValidationError({"reported_user": "You cannot report your own account."})
+    if UserReport.objects.filter(
+        reporter=reporter,
+        reported_user=reported_user,
+        status__in=[ReportStatus.OPEN, ReportStatus.UNDER_REVIEW],
+    ).exists():
+        raise ValidationError("You already have an open report for this account.")
     report = UserReport.objects.create(
         reporter=reporter,
         reported_user=reported_user,
@@ -114,7 +120,7 @@ def get_report_for_moderator(*, moderator, report_id):
     _require_moderator(moderator)
     try:
         return UserReport.objects.select_related(
-            "reporter", "reported_user", "assigned_admin"
+            "reporter", "reported_user", "assigned_admin", "escalated_by"
         ).get(pk=report_id)
     except UserReport.DoesNotExist as error:
         raise PermissionDenied("This report is unavailable.") from error
@@ -167,5 +173,67 @@ def transition_user_report(*, moderator, report_id, target_status, resolution_no
             "to_status": target_status,
             "reason_code": "RESOLUTION_NOTE_PROVIDED" if terminal else "ASSIGNED_FOR_REVIEW",
         },
+    )
+    return report
+
+
+
+def _require_volunteer(volunteer):
+    if not has_role(volunteer, AccountRole.VOLUNTEER):
+        raise PermissionDenied("An explicitly authorized volunteer account is required.")
+
+
+def list_reports_for_volunteer(*, volunteer):
+    """Return only reports explicitly assigned to this active volunteer."""
+    _require_volunteer(volunteer)
+    return (
+        UserReport.objects.select_related("reporter", "reported_user", "assigned_admin")
+        .filter(assigned_admin=volunteer)
+        .order_by("created_at", "id")
+    )
+
+
+def get_report_for_volunteer(*, volunteer, report_id):
+    """Fetch an assigned report for an active volunteer."""
+    _require_volunteer(volunteer)
+    try:
+        return UserReport.objects.select_related(
+            "reporter", "reported_user", "assigned_admin", "escalated_by"
+        ).get(pk=report_id, assigned_admin=volunteer)
+    except UserReport.DoesNotExist as error:
+        raise PermissionDenied("This report is not assigned to you.") from error
+
+
+@transaction.atomic
+def escalate_user_report(*, volunteer, report_id, escalation_note=""):
+    """Allow an assigned volunteer to escalate a report to moderators."""
+    _require_volunteer(volunteer)
+    note = (escalation_note or "").strip()
+    if not note:
+        raise ValidationError({"escalation_note": "Provide an escalation note for moderators."})
+    if len(note) > 1000:
+        raise ValidationError({"escalation_note": "Keep the escalation note to 1000 characters or fewer."})
+    try:
+        report = UserReport.objects.select_for_update().get(
+            pk=report_id,
+            assigned_admin=volunteer,
+        )
+    except UserReport.DoesNotExist as error:
+        raise PermissionDenied("This report is not assigned to you.") from error
+    if report.status in {ReportStatus.RESOLVED, ReportStatus.DISMISSED}:
+        raise ValidationError({"status": "Closed reports cannot be escalated."})
+
+    previous = report.status
+    report.status = ReportStatus.UNDER_REVIEW
+    report.escalated_at = timezone.now()
+    report.escalated_by = volunteer
+    report.escalation_note = note
+    report.save(update_fields=["status", "escalated_at", "escalated_by", "escalation_note"])
+    record_audit_event(
+        actor=volunteer,
+        action="moderation.report.escalated",
+        resource_type="user_report",
+        resource_id=report.pk,
+        metadata={"from_status": previous, "to_status": ReportStatus.UNDER_REVIEW},
     )
     return report

@@ -305,7 +305,7 @@ class ContactRequestServiceTests(TestCase):
         self.assertEqual(incoming.status_code, 200)
         self.assertContains(incoming, "Incoming requests")
         self.assertContains(incoming, 'class="app-shell app-shell--redesigned-workspace"')
-        self.assertContains(incoming, 'href="/app/requests/" aria-current="page"')
+        self.assertContains(incoming, 'href="/app/contact-requests/outgoing/" aria-current="page"')
         self.assertContains(incoming, 'class="request-tab-count">1</span>')
         self.assertContains(
             incoming,
@@ -323,7 +323,7 @@ class ContactRequestServiceTests(TestCase):
         self.assertEqual(outgoing.status_code, 200)
         self.assertContains(outgoing, "Outgoing requests")
         self.assertContains(outgoing, 'class="app-shell app-shell--redesigned-workspace"')
-        self.assertContains(outgoing, 'href="/app/requests/" aria-current="page"')
+        self.assertContains(outgoing, 'href="/app/contact-requests/outgoing/" aria-current="page"')
         self.assertContains(outgoing, 'class="request-tab-count">1</span>')
         self.assertContains(
             outgoing,
@@ -1552,7 +1552,7 @@ class GeoContactRequestFlowTests(TestCase):
         self.client.force_login(self.donor_user)
         resp = self.client.get(reverse("connections:create"), {"donor": str(self.geo_donor.pk)})
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Create a blood request")
+        self.assertContains(resp, "Send contact request")
 
         with self.assertRaisesMessage(ValidationError, "own donor profile"):
             create_contact_request(

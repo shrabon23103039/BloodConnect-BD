@@ -83,7 +83,7 @@ class DonorSearchTests(TestCase):
         )
         return profile
 
-    def test_filters_use_exact_blood_group_and_hierarchical_locations(self):
+    def test_filters_use_exact_blood_group_and_api_preserves_administrative_locations(self):
         rural_union = self.location("Synthetic Rural Union", LocationLevel.UNION, self.upazila)
         match = self.make_profile(1, union=rural_union)
         self.make_profile(2, blood_group=BloodGroup.A_POSITIVE)
@@ -93,8 +93,16 @@ class DonorSearchTests(TestCase):
             division=self.other_division,
             upazila=None,
         )
-        response = self.client.get(
+        web_response = self.client.get(
             reverse("donors:search"),
+            {"blood_group": BloodGroup.O_POSITIVE},
+        )
+        self.assertEqual(web_response.status_code, 200)
+        self.assertIn(match, list(web_response.context["page_obj"].object_list))
+        self.assertNotContains(web_response, "Public Alias 2")
+
+        api_response = self.client.get(
+            reverse("api_v1:donor_list"),
             {
                 "blood_group": BloodGroup.O_POSITIVE,
                 "division": str(self.division.pk),
@@ -103,13 +111,11 @@ class DonorSearchTests(TestCase):
                 "union": str(rural_union.pk),
             },
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.context["page_obj"].object_list), [match])
-        self.assertContains(response, "Public Alias 1")
-        self.assertContains(response, "potential donor found")
-        self.assertNotContains(response, "Public Alias 2")
+        self.assertEqual(api_response.status_code, 200)
+        self.assertEqual(api_response.json()["count"], 1)
+        self.assertEqual(api_response.json()["results"][0]["public_alias"], "Public Alias 1")
 
-    def test_filters_and_displays_city_corporation_zone_and_ward(self):
+    def test_api_filters_and_displays_city_corporation_zone_and_ward(self):
         north = self.location("Synthetic DNCC", LocationLevel.CITY_CORPORATION, self.district)
         south = self.location("Synthetic DSCC", LocationLevel.CITY_CORPORATION, self.district)
         north_zone = self.location("Synthetic North Zone", LocationLevel.ZONE, north)
@@ -118,7 +124,7 @@ class DonorSearchTests(TestCase):
             "Ward 1", LocationLevel.WARD, north_zone, corporation_scope=north
         )
         self.location("Ward 1", LocationLevel.WARD, south_zone, corporation_scope=south)
-        city_profile = self.make_profile(
+        self.make_profile(
             50,
             upazila=None,
             city_corporation=north,
@@ -126,7 +132,7 @@ class DonorSearchTests(TestCase):
             ward=north_ward,
         )
         response = self.client.get(
-            reverse("donors:search"),
+            reverse("api_v1:donor_list"),
             {
                 "division": str(self.division.pk),
                 "district": str(self.district.pk),
@@ -136,11 +142,9 @@ class DonorSearchTests(TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(list(response.context["page_obj"].object_list), [city_profile])
-        self.assertContains(response, "Synthetic DNCC")
-        self.assertContains(response, "Ward 1")
+        self.assertEqual(response.json()["count"], 1)
         invalid = self.client.get(
-            reverse("donors:search"),
+            reverse("api_v1:donor_list"),
             {
                 "division": str(self.division.pk),
                 "district": str(self.district.pk),
@@ -149,8 +153,7 @@ class DonorSearchTests(TestCase):
                 "ward": str(Location.objects.get(name_en="Ward 1", corporation_scope=south).pk),
             },
         )
-        self.assertTrue(invalid.context["invalid_filters"])
-        self.assertEqual(invalid.context["page_obj"].paginator.count, 0)
+        self.assertEqual(invalid.status_code, 400)
 
     def test_synthetic_corporation_counts_can_be_represented(self):
         north = self.location("Synthetic DNCC counts", LocationLevel.CITY_CORPORATION, self.district)
@@ -260,16 +263,13 @@ class DonorSearchTests(TestCase):
         self.assertNotContains(html_response, "Private synthetic area")
         self.assertEqual(api_response.json()["count"], 0)
 
-    def test_search_exposes_list_and_location_preview_without_donor_markers(self):
+    def test_search_exposes_list_without_donor_markers(self):
         profile = self.make_profile(2)
 
         response = self.client.get(reverse("donors:search"))
         content = response.content.decode()
 
-        self.assertContains(response, "List view")
-        self.assertContains(response, "Map view")
-        self.assertContains(response, "Donor locations are not plotted")
-        self.assertContains(response, "No donor markers or distances are available")
+        self.assertContains(response, "Matching Donors")
         self.assertContains(response, profile.get_availability_status_display())
         self.assertContains(response, profile.public_alias)
         self.assertNotContains(response, "data-donor-marker")
@@ -305,61 +305,27 @@ class DonorSearchTests(TestCase):
         self.assertTrue(response.context["invalid_filters"])
         self.assertEqual(response.context["page_obj"].paginator.count, 0)
 
-    def test_location_first_page_keeps_location_and_radius_out_of_admin_get(self):
+    def test_search_page_uses_google_location_picker_without_admin_dropdowns(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(reverse("donors:search"), "/app/")
         content = response.content.decode()
         self.assertIn('class="donor-search__dashboard"', content)
-        dashboard_start = content.index('class="donor-search__dashboard"')
-        search_card = content.index('class="donor-search__search-card card"', dashboard_start)
-        advanced_filters = content.index('class="donor-search__advanced"', search_card)
-        map_column = content.index('class="donor-search__map-column card"', search_card)
-        results_toolbar = content.index('class="donor-search__results-toolbar"', map_column)
-        results = content.index('id="donor-search-results"')
-        form_end = content.index("</form>", dashboard_start)
-        self.assertLess(dashboard_start, search_card)
-        self.assertLess(search_card, advanced_filters)
-        self.assertLess(advanced_filters, map_column)
-        self.assertLess(map_column, results_toolbar)
-        self.assertLess(results_toolbar, form_end)
-        self.assertLess(results, results_toolbar)
-        self.assertLess(results, form_end)
-        self.assertEqual(content[dashboard_start:form_end].count('type="submit"'), 1)
-        self.assertIn('id="donor-search-results"', content)
-        self.assertIn(
-            '<span class="donor-search__count-badge">0</span> potential donors found',
-            content,
-        )
-        self.assertIn("Clear search", content)
+        self.assertIn('data-location-picker-mode="find-donor"', content)
+        self.assertIn('name="location_label"', content)
+        self.assertIn('name="place_id"', content)
+        self.assertIn('name="latitude"', content)
+        self.assertIn('name="longitude"', content)
+        self.assertIn('name="radius_km"', content)
+        for radius in ("5", "10", "20", "50"):
+            self.assertIn(f'data-radius="{radius}"', content)
+        for admin_field in ("division", "district", "upazila", "union", "city_corporation", "city_zone", "ward"):
+            self.assertNotIn(f'name="{admin_field}"', content)
         self.assertIn('id="donor-blood-group"', content)
-        self.assertIn('type="radio"', content)
         for value in ("A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"):
             self.assertIn(f'value="{value}"', content)
-        self.assertIn('<option value="" selected>', content)
-        self.assertIn('data-radius="5"', content)
-        self.assertIn('data-radius="10"', content)
-        self.assertIn('data-radius="20"', content)
-        self.assertIn('data-radius="50"', content)
-        self.assertIn("Radius preview", content)
-        self.assertIn("Visual preview only. Nearby matching is unavailable", content)
-        self.assertIn('type="search"', content)
-        self.assertIn('placeholder="Search address or area"', content)
-        self.assertIn('data-role="search-address"', content)
-        self.assertIn('data-role="place-suggestions"', content)
-        self.assertIn('data-role="use-my-location"', content)
-        self.assertIn('data-role="confirm-location"', content)
-        self.assertIn('type="submit"', content)
         self.assertIn("Search donors", content)
-        self.assertIn('name="division"', content)
-        self.assertIn('name="availability"', content)
-        self.assertRegex(content, r'<details class="donor-search__advanced"[^>]*>')
-        self.assertNotIn('name="latitude"', content)
-        self.assertNotIn('name="longitude"', content)
-        self.assertNotIn('name="radius_km"', content)
-        self.assertNotIn('name="hospital"', content)
-        self.assertNotIn("donor-search-latitude", content)
 
     def test_empty_results_show_zero_count_and_helpful_state(self):
         response = self.client.get(reverse("donors:search"))
@@ -369,24 +335,24 @@ class DonorSearchTests(TestCase):
         self.assertContains(response, "No donors found")
 
     @override_settings(DEBUG=True, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-restricted-browser-key")
-    def test_find_donor_page_uses_only_the_configured_browser_key(self):
+    def test_find_donor_page_renders_browser_key_when_configured(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
         self.assertIn('data-google-maps-api-key="synthetic-restricted-browser-key"', content)
-        self.assertEqual(content.count("synthetic-restricted-browser-key"), 1)
 
     @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="")
     def test_find_donor_page_does_not_render_browser_key_when_unconfigured(self):
         response = self.client.get(reverse("donors:search"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'data-google-maps-api-key=""')
+        self.assertNotContains(response, "data-google-maps-api-key")
 
     @override_settings(DEBUG=False, GOOGLE_MAPS_BROWSER_API_KEY="synthetic-staging-browser-key")
-    def test_find_donor_page_renders_browser_key_when_configured_without_debug(self):
-        response = self.client.get(reverse("donors:search"))
+    def test_profile_page_renders_browser_key_when_configured_without_debug(self):
+        self.client.force_login(self.make_user(99))
+        response = self.client.get(reverse("donors:profile"))
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode()
@@ -425,23 +391,87 @@ class DonorSearchTests(TestCase):
 class GeographicDonorSearchTests(TestCase):
     def setUp(self):
         cache.clear()
-    def test_coordinate_and_radius_parameters_are_rejected_without_echoing_values(self):
+        self.division = DonorSearchTests.location("Dhaka", LocationLevel.DIVISION)
+        self.district = DonorSearchTests.location("Dhaka", LocationLevel.DISTRICT, self.division)
+
+    def _make_geo_donor(self, index, *, lat, lon, blood_group=BloodGroup.O_POSITIVE, consented=True, available=True):
+        user = DonorSearchTests.make_user(200 + index)
+        profile = DonorProfile.objects.create(
+            user=user,
+            blood_group=blood_group,
+            division=self.division,
+            district=self.district,
+            donation_area_label=f"Private Area {index}",
+            donation_area_latitude=lat,
+            donation_area_longitude=lon,
+            google_place_id=f"place-{index}",
+            location_source=DonorAreaLocationSource.GOOGLE_PLACE,
+            location_confirmed_at=timezone.now(),
+            availability_status=AvailabilityStatus.AVAILABLE if available else AvailabilityStatus.UNAVAILABLE,
+            visibility_enabled=True,
+            public_alias=f"Geo Donor {index}",
+            profile_status=DonorProfileStatus.ACTIVE,
+        )
+        record_consent(
+            user=user,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="draft-1",
+            granted=consented,
+        )
+        return profile
+
+    def test_google_location_radius_matching_respects_distance_consent_and_privacy(self):
+        near = self._make_geo_donor(1, lat="23.74650000", lon="90.37600000")  # Dhanmondi
+        far = self._make_geo_donor(2, lat="23.87590000", lon="90.37950000")   # Uttara (~14.4 km away)
+        self._make_geo_donor(3, lat="23.74700000", lon="90.37650000", consented=False)
+        self._make_geo_donor(4, lat="23.74700000", lon="90.37650000", available=False)
+
         response = self.client.get(
             reverse("donors:search"),
             {
-                "latitude": "23.8069",
-                "longitude": "90.3687",
-                "radius_km": "10",
+                "location_label": "Dhanmondi, Dhaka",
+                "place_id": "ChIJ-dhanmondi",
+                "latitude": "23.74610000",
+                "longitude": "90.37420000",
+                "radius_km": "5",
             },
         )
-
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context["invalid_filters"])
-        self.assertEqual(response.context["page_obj"].paginator.count, 0)
-        self.assertEqual(response.context["query_string"], "")
-        self.assertContains(response, "Nearby donor matching is unavailable")
-        self.assertNotContains(response, "23.8069")
-        self.assertNotContains(response, "90.3687")
-        self.assertNotContains(response, "name=\"latitude\"")
-        self.assertNotContains(response, "name=\"longitude\"")
-        self.assertNotContains(response, "name=\"radius_km\"")
+        self.assertFalse(response.context["invalid_filters"])
+        self.assertEqual(list(response.context["page_obj"].object_list), [near])
+        content = response.content.decode()
+        self.assertIn("Geo Donor 1", content)
+        self.assertNotIn("Geo Donor 2", content)
+        self.assertNotIn("Geo Donor 3", content)
+        self.assertNotIn("Geo Donor 4", content)
+        # Never expose donor coordinates, private donation_area_label, or donor google_place_id
+        self.assertNotIn("23.74650000", content)
+        self.assertNotIn("90.37600000", content)
+        self.assertNotIn("Private Area 1", content)
+        self.assertNotIn("place-1", content)
+
+        # Expanding radius to 20 km includes Uttara donor
+        wider = self.client.get(
+            reverse("donors:search"),
+            {
+                "location_label": "Dhanmondi, Dhaka",
+                "latitude": "23.74610000",
+                "longitude": "90.37420000",
+                "radius_km": "20",
+            },
+        )
+        self.assertEqual(list(wider.context["page_obj"].object_list), [near, far])
+
+    def test_invalid_or_partial_location_parameters_fail_closed(self):
+        self._make_geo_donor(10, lat="23.74650000", lon="90.37600000")
+        for params in (
+            {"latitude": "23.8069"},  # missing longitude
+            {"location_label": "Dhanmondi"},  # text without coordinates
+            {"latitude": "99.0", "longitude": "90.3687", "radius_km": "10"},  # out-of-range lat
+            {"latitude": "23.8069", "longitude": "90.3687", "radius_km": "999"},  # invalid radius
+            {"latitude": "NaN", "longitude": "90.3687", "radius_km": "10"},  # non-finite
+        ):
+            response = self.client.get(reverse("donors:search"), params)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.context["invalid_filters"])
+            self.assertEqual(response.context["page_obj"].paginator.count, 0)
