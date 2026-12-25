@@ -1,24 +1,76 @@
 {% extends "base.html" %}
-{% block title %}Report review | BloodConnect BD{% endblock %}
+{% block title %}Report review · BloodConnect BD{% endblock %}
 {% block content %}
-<section class="container py-5" aria-labelledby="page-title">
-  <h1 id="page-title">Report review</h1>
-  <p>Private queue for authorized moderators.</p>
-  <form method="get" class="mb-4">
-    <label class="form-label" for="status">Filter by status</label>
-    <select class="form-select" id="status" name="status">
-      <option value="">All statuses</option>
-      {% for value, label in status_choices %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <button class="btn btn-outline-primary mt-2" type="submit">Filter</button>
-  </form>
+<section class="bc-fade-in" aria-labelledby="page-title">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Moderation operations</p>
+      <h1 id="page-title" class="bc-page-title">Report Review Queue</h1>
+      <p class="bc-page-subtitle">Private queue for authorized moderators to review, triage, and resolve user reports.</p>
+    </div>
+    <span class="bc-badge bc-badge--navy">Moderator Access</span>
+  </div>
+
+  <div class="bc-card bc-card--compact mb-4">
+    <form method="get" class="d-flex flex-wrap align-items-end gap-3">
+      <div class="flex-grow-1" style="min-width: 200px; max-width: 320px;">
+        <label class="form-label small fw-semibold mb-1" for="status">Filter by status</label>
+        <select class="form-select" id="status" name="status">
+          <option value="">All statuses</option>
+          {% for value, label in status_choices %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="bc-btn bc-btn--navy" type="submit">Apply filter</button>
+        {% if status %}
+        <a class="bc-btn bc-btn--outline" href="{% url 'moderation:list' %}">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+
   {% if reports %}
-    <ul class="list-group">
-      {% for report in reports %}<li class="list-group-item d-flex justify-content-between align-items-center">
-        <span>{{ report.get_reason_display }} · {{ report.get_status_display }} · {{ report.created_at|date:"Y-m-d H:i" }}</span>
-        <a href="{% url 'moderation:detail' report_id=report.pk %}">Review report</a>
-      </li>{% endfor %}
-    </ul>
-  {% else %}<p>No reports match this filter.</p>{% endif %}
+    <div class="d-grid gap-3">
+      {% for report in reports %}
+      <article class="bc-card bc-card--interactive">
+        <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+          <div class="flex-grow-1" style="min-width: 220px;">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+              <h2 class="h6 mb-0 fw-bold">{{ report.get_reason_display }}</h2>
+              {% if report.status == 'OPEN' %}
+                <span class="bc-status-pill bc-status-pill--pending">{{ report.get_status_display }}</span>
+              {% elif report.status == 'UNDER_REVIEW' %}
+                <span class="bc-status-pill bc-status-pill--pending">{{ report.get_status_display }}</span>
+              {% elif report.status == 'RESOLVED' %}
+                <span class="bc-status-pill bc-status-pill--verified">{{ report.get_status_display }}</span>
+              {% else %}
+                <span class="bc-status-pill bc-status-pill--neutral">{{ report.get_status_display }}</span>
+              {% endif %}
+              {% if report.escalated_at or report.escalation_note %}
+                <span class="bc-badge bc-badge--danger">Escalated</span>
+              {% endif %}
+              {% if report.reason == 'SAFETY_CONCERN' or report.reason == 'HARASSMENT' %}
+                <span class="bc-badge bc-badge--crimson">High priority</span>
+              {% endif %}
+              {% if report.assigned_admin %}
+                <span class="bc-badge bc-badge--navy">Volunteer: {{ report.assigned_admin.display_name|default:"Assigned" }}</span>
+              {% endif %}
+            </div>
+            <p class="small text-secondary mb-2">{{ report.description|truncatechars:160 }}</p>
+            <p class="small text-muted mb-0">Submitted {{ report.created_at|date:"M j, Y · H:i" }}</p>
+          </div>
+          <div class="d-flex align-items-center">
+            <a class="bc-btn bc-btn--primary" href="{% url 'moderation:detail' report_id=report.pk %}">Review report</a>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="bc-empty-state">
+      <h3>No reports match this filter</h3>
+      <p class="mb-0">User reports requiring moderator review will appear here.</p>
+    </div>
+  {% endif %}
 </section>
 {% endblock %}

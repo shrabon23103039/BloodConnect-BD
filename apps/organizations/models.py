@@ -189,3 +189,97 @@ class OrganizationInventory(models.Model):
                 name="org_inventory_group_unique",
             )
         ]
+
+
+class InvitationCategory(models.TextChoices):
+    HOSPITAL = "HOSPITAL", "Hospital"
+    BLOOD_BANK = "BLOOD_BANK", "Blood Bank"
+    VOLUNTEER = "VOLUNTEER", "Volunteer"
+
+
+class InvitationStatus(models.TextChoices):
+    PENDING = "PENDING", "Pending"
+    ACCEPTED = "ACCEPTED", "Accepted"
+    EXPIRED = "EXPIRED", "Expired"
+    REVOKED = "REVOKED", "Revoked"
+
+
+class RoleInvitation(models.Model):
+    """Single-use, email-bound, hashed-token invitation for privileged onboarding."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField(max_length=254)
+    category = models.CharField(max_length=20, choices=InvitationCategory.choices)
+    organization = models.ForeignKey(
+        Organization,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="invitations",
+    )
+    organization_name = models.CharField(max_length=180, blank=True, default="")
+    organization_registration_number = models.CharField(
+        max_length=100, blank=True, default=""
+    )
+    organization_address = models.CharField(max_length=255, blank=True, default="")
+    invited_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="sent_role_invitations",
+    )
+    accepted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="accepted_role_invitations",
+    )
+    token_hash = models.CharField(max_length=128, unique=True)
+    status = models.CharField(
+        max_length=20,
+        choices=InvitationStatus.choices,
+        default=InvitationStatus.PENDING,
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+    expires_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = "organizations_roleinvitation"
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["email", "status"], name="org_invite_email_status_idx"),
+            models.Index(fields=["status", "-created_at"], name="org_invite_status_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(category__in=InvitationCategory.values),
+                name="org_invite_category_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=InvitationStatus.values),
+                name="org_invite_status_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(expires_at__gt=models.F("created_at")),
+                name="org_invite_expiry_after_create",
+            ),
+            models.UniqueConstraint(
+                fields=["email", "category", "organization"],
+                condition=Q(status=InvitationStatus.PENDING, organization__isnull=False),
+                name="org_invite_one_pending_per_org",
+            ),
+            models.UniqueConstraint(
+                fields=["email", "category"],
+                condition=Q(status=InvitationStatus.PENDING, organization__isnull=True),
+                name="org_invite_one_pending_no_org",
+            ),
+        ]
+
+    @property
+    def is_expired(self) -> bool:
+        return self.status == InvitationStatus.EXPIRED or timezone.now() >= self.expires_at
+
+    def __str__(self) -> str:
+        return f"{self.get_category_display()} invitation ({self.get_status_display()})"

@@ -15,6 +15,7 @@ from apps.accounts.models import AccountStatus
 from apps.donors.models import (
     AvailabilityStatus,
     BloodGroup,
+    DonorAreaLocationSource,
     DonorProfile,
     DonorProfileStatus,
     PreferredContactMethod,
@@ -477,7 +478,7 @@ def test_blood_request_uses_places_confirmed_area_without_geocoding(live_server)
 
 
 @pytest.mark.django_db(transaction=True)
-def test_donor_search_list_and_location_map_preview_toggle(live_server):
+def test_donor_search_shows_google_location_and_radius_controls(live_server):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page(viewport={"width": 1280, "height": 900})
@@ -486,78 +487,88 @@ def test_donor_search_list_and_location_map_preview_toggle(live_server):
 
         results = page.locator("[data-results-panel='list']")
         expect(results).to_be_visible()
-        expect(page.locator("[data-results-panel='map']")).to_have_count(0)
-        expect(page.get_by_role("button", name="Map view")).to_have_count(0)
-        expect(
-            page.get_by_text("Nearby GPS or radius matching is currently unavailable.", exact=False)
-        ).to_be_visible()
+        expect(page.locator("input[name='location_label']")).to_be_visible()
+        expect(page.locator("select[name='division']")).to_have_count(0)
+        expect(page.locator("select[name='district']")).to_have_count(0)
+        expect(page.locator("select[name='upazila']")).to_have_count(0)
+        for radius in ("5", "10", "20", "50"):
+            expect(page.locator(f"[data-radius='{radius}']")).to_be_visible()
 
         browser.close()
 
 
 @pytest.mark.django_db(transaction=True)
-def test_finder_selectors_filter_synthetic_donor(live_server):
-    (division, district, upazila), _ = make_hierarchy()
-    donor_user = make_active_user("finder-selector@example.test", "Synthetic Finder Donor")
-    DonorProfile.objects.create(
-        user=donor_user,
-        blood_group=BloodGroup.O_POSITIVE,
-        division=division,
-        district=district,
-        upazila=upazila,
-        availability_status=AvailabilityStatus.AVAILABLE,
-        visibility_enabled=True,
-        profile_status=DonorProfileStatus.ACTIVE,
-        public_alias="Synthetic Finder Result",
-        preferred_contact_method=PreferredContactMethod.IN_APP,
-    )
-    record_consent(
-        user=donor_user,
-        consent_type=ConsentType.DONOR_DISCOVERY,
-        policy_version="browser-test-v1",
-        granted=True,
-    )
-
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = browser.new_page()
-        page.set_default_timeout(8_000)
-        page.route(
-            "**/app/location-options/options/CITY_CORPORATION/**",
-            lambda route: route.fulfill(
-                status=200,
-                content_type="application/json",
-                body='{"results":[]}',
-            ),
-        )
-        page.goto(f"{live_server.url}{reverse('donors:search')}")
-        page.locator("details.donor-search__advanced > summary").click()
-        form = page.locator("form[data-location-options-url]")
-        form.locator("select[name='division']").select_option(str(division.pk))
-        expect(
-            form.locator("select[name='district'] option").filter(
-                has_text=district.name_en
-            )
-        ).to_have_count(1)
-        form.locator("select[name='district']").select_option(str(district.pk))
-        expect(
-            form.locator("select[name='upazila'] option").filter(
-                has_text=upazila.name_en
-            )
-        ).to_have_count(1)
-        form.locator("select[name='upazila']").select_option(str(upazila.pk))
-        form.locator(".donor-search__blood-grid").get_by_text("O+", exact=True).click()
-        form.get_by_role(
-            "button", name="Search donors"
-        ).click()
-        expect(page.get_by_role("heading", name="Synthetic Finder Result")).to_be_visible()
-        browser.close()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_inactive_ancestor_options_and_results_are_hidden(live_server):
+def test_finder_google_location_and_radius_filter_synthetic_donor(live_server):
     (division, district, _), _ = make_hierarchy()
-    donor_user = make_active_user("inactive-ancestor@example.test", "Synthetic Inactive Donor")
+    near_user = make_active_user("finder-near@example.test", "Near Donor")
+    far_user = make_active_user("finder-far@example.test", "Far Donor")
+    DonorProfile.objects.create(
+        user=near_user,
+        blood_group=BloodGroup.O_POSITIVE,
+        division=division,
+        district=district,
+        donation_area_label="Private Dhanmondi Area",
+        donation_area_latitude="23.74650000",
+        donation_area_longitude="90.37600000",
+        google_place_id="ChIJ-near",
+        location_source=DonorAreaLocationSource.GOOGLE_PLACE,
+        location_confirmed_at=timezone.now(),
+        availability_status=AvailabilityStatus.AVAILABLE,
+        visibility_enabled=True,
+        profile_status=DonorProfileStatus.ACTIVE,
+        public_alias="Near Finder Result",
+        preferred_contact_method=PreferredContactMethod.IN_APP,
+    )
+    DonorProfile.objects.create(
+        user=far_user,
+        blood_group=BloodGroup.O_POSITIVE,
+        division=division,
+        district=district,
+        donation_area_label="Private Uttara Area",
+        donation_area_latitude="23.87590000",
+        donation_area_longitude="90.37950000",
+        google_place_id="ChIJ-far",
+        location_source=DonorAreaLocationSource.GOOGLE_PLACE,
+        location_confirmed_at=timezone.now(),
+        availability_status=AvailabilityStatus.AVAILABLE,
+        visibility_enabled=True,
+        profile_status=DonorProfileStatus.ACTIVE,
+        public_alias="Far Finder Result",
+        preferred_contact_method=PreferredContactMethod.IN_APP,
+    )
+    for u in (near_user, far_user):
+        record_consent(
+            user=u,
+            consent_type=ConsentType.DONOR_DISCOVERY,
+            policy_version="browser-test-v1",
+            granted=True,
+        )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.set_default_timeout(8_000)
+        page.goto(
+            f"{live_server.url}{reverse('donors:search')}?blood_group=O%2B"
+            "&location_label=Square%20Hospital%2C%20Dhaka&place_id=ChIJ-sq&latitude=23.7529&longitude=90.3814&radius_km=5"
+        )
+        expect(page.get_by_role("heading", name="Near Finder Result")).to_be_visible()
+        expect(page.get_by_role("heading", name="Far Finder Result")).to_have_count(0)
+        expect(page.locator("body")).not_to_contain_text("23.74650000")
+        expect(page.locator("body")).not_to_contain_text("Private Dhanmondi Area")
+
+        # Expanding radius to 20 km via radius button + Submit includes Uttara donor
+        page.locator("[data-radius='20']").click()
+        page.get_by_role("button", name="Search donors").click()
+        expect(page.get_by_role("heading", name="Near Finder Result")).to_be_visible()
+        expect(page.get_by_role("heading", name="Far Finder Result")).to_be_visible()
+        browser.close()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_finder_invalid_location_shows_error_without_leaking_donors(live_server):
+    (division, district, _), _ = make_hierarchy()
+    donor_user = make_active_user("finder-invalid@example.test", "Donor Hidden On Invalid")
     DonorProfile.objects.create(
         user=donor_user,
         blood_group=BloodGroup.O_POSITIVE,
@@ -566,7 +577,7 @@ def test_inactive_ancestor_options_and_results_are_hidden(live_server):
         availability_status=AvailabilityStatus.AVAILABLE,
         visibility_enabled=True,
         profile_status=DonorProfileStatus.ACTIVE,
-        public_alias="Must Not Appear",
+        public_alias="Should Stay Hidden",
         preferred_contact_method=PreferredContactMethod.IN_APP,
     )
     record_consent(
@@ -575,114 +586,13 @@ def test_inactive_ancestor_options_and_results_are_hidden(live_server):
         policy_version="browser-test-v1",
         granted=True,
     )
-    Location.objects.filter(pk=division.pk).update(is_active=False)
-
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = browser.new_page()
         page.set_default_timeout(8_000)
-        page.goto(f"{live_server.url}{reverse('donors:search')}")
-        page.locator("details.donor-search__advanced > summary").click()
-        form = page.locator("form[data-location-options-url]")
-        expect(
-            form.locator("select[name='division'] option").filter(
-                has_text=division.name_en
-            )
-        ).to_have_count(0)
-        response = page.request.get(
-            f"{live_server.url}{reverse('locations:child_options', args=[LocationLevel.UPAZILA])}",
-            params={"parent": str(district.pk)},
-        )
-        assert response.json() == {"results": []}
-        page.goto(
-            f"{live_server.url}{reverse('donors:search')}?division={division.pk}"
-            f"&district={district.pk}"
-        )
-        expect(page.get_by_role("heading", name="Must Not Appear")).to_have_count(0)
-        expect(page.get_by_text("invalid", exact=False)).to_be_visible()
-        browser.close()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_finder_empty_options_and_network_failure_announcement(live_server):
-    division = make_location("Synthetic Empty Division", LocationLevel.DIVISION)
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = browser.new_page()
-        page.set_default_timeout(8_000)
-        page.goto(f"{live_server.url}{reverse('donors:search')}")
-        page.locator("details.donor-search__advanced > summary").click()
-        form = page.locator("form[data-location-options-url]")
-        expect(form.locator("select[name='district'] option")).to_have_count(1)
-
-        page.route(
-            "**/app/location-options/options/DISTRICT/**",
-            lambda route: route.abort("failed"),
-        )
-        form.locator("select[name='division']").select_option(str(division.pk))
-        expect(
-            form.locator("[role='status']").filter(
-                has_text="Location options are temporarily unavailable"
-            )
-        ).to_be_visible()
-        expect(form.locator("select[name='district'] option")).to_have_count(1)
-        browser.close()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_finder_ignores_stale_parent_response(live_server):
-    (division_a, district_a, _), (division_b, district_b, _) = make_hierarchy()
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = browser.new_page()
-        page.set_default_timeout(8_000)
-        page.goto(f"{live_server.url}{reverse('donors:search')}")
-        page.locator("details.donor-search__advanced > summary").click()
-        form = page.locator("form[data-location-options-url]")
-        held_routes = []
-
-        def hold_a_request(route):
-            parent_id = parse_qs(urlparse(route.request.url).query).get("parent", [""])[0]
-            if parent_id == str(division_a.pk):
-                held_routes.append(route)
-            else:
-                route.continue_()
-
-        page.route("**/app/location-options/options/DISTRICT/**", hold_a_request)
-        form.locator("select[name='division']").select_option(str(division_a.pk))
-        page.wait_for_function(
-            "document.querySelector('#id_district').getAttribute('aria-busy') === 'true'"
-        )
-        assert len(held_routes) == 1
-
-        form.locator("select[name='division']").select_option(str(division_b.pk))
-        district_select = form.locator("select[name='district']")
-        expect(district_select).to_contain_text(district_b.name_en)
-        held_routes[0].fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({"results": [{"id": str(district_a.pk), "name_en": district_a.name_en}]}),
-        )
-        expect(district_select).to_contain_text(district_b.name_en)
-        expect(district_select.locator("option").filter(has_text=district_a.name_en)).to_have_count(0)
-        browser.close()
-
-
-@pytest.mark.django_db(transaction=True)
-def test_finder_location_and_radius_are_preview_only_and_not_submitted(live_server):
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        page = browser.new_page()
-        page.set_default_timeout(8_000)
-        page.goto(f"{live_server.url}{reverse('donors:search')}")
-
-        expect(page.locator("[data-radius]")).to_have_count(0)
-        expect(page.get_by_role("button", name="Use my location")).to_have_count(0)
-        with page.expect_navigation(wait_until="domcontentloaded"):
-            page.get_by_role("button", name="Search donors").click()
-        assert "latitude=" not in page.url
-        assert "longitude=" not in page.url
-        assert "radius_km=" not in page.url
+        page.goto(f"{live_server.url}{reverse('donors:search')}?location_label=Dhanmondi")
+        expect(page.get_by_role("heading", name="Should Stay Hidden")).to_have_count(0)
+        expect(page.get_by_text("Select a suggested place or address from Google search", exact=False).first).to_be_visible()
         browser.close()
 
 
@@ -695,9 +605,9 @@ def test_finder_keeps_editable_address_input_when_maps_key_is_missing(live_serve
         page.goto(f"{live_server.url}{reverse('donors:search')}")
 
         expect(
-            page.get_by_text("Nearby GPS or radius matching is currently unavailable.", exact=False)
+            page.get_by_text("Google location search is unavailable", exact=False).first
         ).to_be_visible()
-        expect(page.locator("details.donor-search__advanced")).to_be_visible()
+        expect(page.locator("input[name='location_label']")).to_be_visible()
         browser.close()
 
 

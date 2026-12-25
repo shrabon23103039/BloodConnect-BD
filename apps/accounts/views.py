@@ -14,7 +14,7 @@ from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.providers.google.views import oauth2_callback, oauth2_login
@@ -39,9 +39,11 @@ from apps.accounts.models import (
     VerificationPurpose,
 )
 from apps.accounts.phone_contacts import PhoneContactUnavailable, prepare_secondary_phone
-from apps.accounts.privacy import mask_phone_number
+from apps.accounts.privacy import mask_email_address, mask_phone_number
 from apps.accounts.throttling import limited_by_ip
 from apps.accounts.verification import (
+    MAX_FAILED_ATTEMPTS,
+    SEND_COOLDOWN_SECONDS,
     VerificationRateLimited,
     VerificationDeliveryError,
     VerificationUnavailable,
@@ -63,10 +65,12 @@ oauth_logger = logging.getLogger("bloodconnect.oauth")
 def register(request):
     form = RegistrationForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
+        values = form.cleaned_data
+        email = values.get("email")
+        phone = values.get("phone_e164")
+        identifier = email or phone
         verification_channel = (
-            VerificationChannel.EMAIL
-            if form.cleaned_data.get("email")
-            else VerificationChannel.PHONE
+            VerificationChannel.EMAIL if email else VerificationChannel.PHONE
         )
         try:
             get_verification_provider(verification_channel)
@@ -76,38 +80,105 @@ def register(request):
                 "accounts/registration_unavailable.html",
                 status=503,
             )
-        values = form.cleaned_data
+
+        User = get_user_model()
+        existing_user = (
+            User.objects.filter(email=email).first()
+            if email
+            else User.objects.filter(phone_e164=phone).first()
+        )
+        if existing_user is not None:
+            if existing_user.account_status == AccountStatus.ACTIVE:
+                messages.info(
+                    request,
+                    "An account with those details is already verified. Please sign in.",
+                )
+                return redirect("accounts:login")
+            if existing_user.account_status != AccountStatus.PENDING:
+                messages.error(
+                    request,
+                    "This account cannot be registered right now. Contact support if needed.",
+                )
+                return render(request, "accounts/register.html", {"form": form})
+            target_user = existing_user
+            created_new = False
+        else:
+            target_user = None
+            created_new = True
+
+        cooldown_seconds = int(
+            getattr(
+                settings,
+                "DEVELOPMENT_VERIFICATION_SEND_COOLDOWN_SECONDS",
+                SEND_COOLDOWN_SECONDS,
+            )
+        )
         try:
             with transaction.atomic():
-                user = get_user_model().objects.create_user(
-                    email=values.get("email"),
-                    phone_e164=values.get("phone_e164"),
-                    display_name=values["display_name"],
-                    password=values["password1"],
-                )
-                record_consent(
-                    user=user,
-                    consent_type=ConsentType.TERMS_ACCEPTED,
-                    policy_version=settings.TERMS_POLICY_VERSION,
-                    granted=True,
-                    source=ConsentSource.WEB,
-                )
-                record_consent(
-                    user=user,
-                    consent_type=ConsentType.PRIVACY_ACKNOWLEDGED,
-                    policy_version=settings.PRIVACY_POLICY_VERSION,
-                    granted=True,
-                    source=ConsentSource.WEB,
-                )
-            request.session["registration_created"] = True
-            request.session["registration_identifier_type"] = (
-                "email" if values.get("email") else "phone"
+                if created_new:
+                    target_user = User.objects.create_user(
+                        email=email,
+                        phone_e164=phone,
+                        display_name=values["display_name"],
+                        password=values["password1"],
+                    )
+                    record_consent(
+                        user=target_user,
+                        consent_type=ConsentType.TERMS_ACCEPTED,
+                        policy_version=settings.TERMS_POLICY_VERSION,
+                        granted=True,
+                        source=ConsentSource.WEB,
+                    )
+                    record_consent(
+                        user=target_user,
+                        consent_type=ConsentType.PRIVACY_ACKNOWLEDGED,
+                        policy_version=settings.PRIVACY_POLICY_VERSION,
+                        granted=True,
+                        source=ConsentSource.WEB,
+                    )
+                issue_challenge(target_user, VerificationPurpose.ACCOUNT)
+        except VerificationDeliveryError as error:
+            logging.getLogger("bloodconnect.verification").warning(
+                "Registration OTP delivery failed",
+                extra={
+                    "event": "registration_otp_delivery_failed",
+                    "request_id": getattr(request, "request_id", ""),
+                    "error_type": type(error.__cause__).__name__
+                    if error.__cause__
+                    else type(error).__name__,
+                },
             )
+            form.add_error(
+                None,
+                "We could not send the verification code right now. Please try again.",
+            )
+            return render(request, "accounts/register.html", {"form": form})
+        except VerificationRateLimited as exc:
+            request.session["verification_identifier"] = identifier
+            request.session["verification_code_only"] = True
+            request.session["verification_request_submitted"] = False
+            request.session["verification_cooldown_until"] = (
+                int(timezone.now().timestamp()) + exc.retry_after
+            )
+            messages.warning(
+                request,
+                f"A verification code was recently sent. Wait {exc.retry_after} seconds before requesting another.",
+            )
+            return redirect("accounts:verify")
         except (IntegrityError, ValidationError):
-            # A generic response prevents account enumeration by email or phone.
-            request.session["registration_created"] = False
-            request.session.pop("registration_identifier_type", None)
-        return redirect("accounts:registration_submitted")
+            form.add_error(
+                None,
+                "We could not complete registration with those details. Please check and try again.",
+            )
+            return render(request, "accounts/register.html", {"form": form})
+
+        request.session["verification_identifier"] = identifier
+        request.session["verification_code_only"] = True
+        request.session["verification_request_submitted"] = True
+        request.session["verification_cooldown_until"] = (
+            int(timezone.now().timestamp()) + cooldown_seconds
+        )
+        return redirect("accounts:verify")
     return render(request, "accounts/register.html", {"form": form})
 
 
@@ -169,19 +240,17 @@ def verification_start(request):
 @limited_by_ip(scope="verification-attempt", limit=10, window_seconds=3600)
 @require_http_methods(["GET", "POST"])
 def verify_account(request):
+    session_identifier = request.session.get("verification_identifier", "")
     initial = {}
-    if request.method == "GET" and request.session.get("verification_identifier"):
-        initial["identifier"] = request.session["verification_identifier"]
+    if request.method == "GET" and session_identifier:
+        initial["identifier"] = session_identifier
     verification_code_only = bool(
-        request.session.get("verification_code_only")
-        and request.session.get("verification_identifier")
+        request.session.get("verification_code_only") and session_identifier
     )
     submitted_data = request.POST or None
     if request.method == "POST" and verification_code_only:
-        # Google supplied the verified address; the session, not a modifiable
-        # hidden field, is authoritative for which account receives the code.
         submitted_data = request.POST.copy()
-        submitted_data["identifier"] = request.session["verification_identifier"]
+        submitted_data["identifier"] = session_identifier
     form = VerificationCodeForm(submitted_data, initial=initial)
     request_submitted = request.session.get("verification_request_submitted", False)
     if request.method == "POST" and form.is_valid():
@@ -198,13 +267,56 @@ def verify_account(request):
             request.session.pop("verification_identifier", None)
             request.session.pop("verification_code_only", None)
             request.session.pop("verification_request_submitted", None)
+            request.session.pop("verification_cooldown_until", None)
             identifier_type = "email" if user.email else "phone"
             messages.success(
                 request,
                 f"Your {identifier_type} has been verified. You can now sign in.",
             )
+            pending_next = request.session.pop("pending_invitation_next", "")
+            if (
+                isinstance(pending_next, str)
+                and pending_next.startswith("/app/organization/invitations/")
+            ):
+                from django.urls import reverse
+                from django.utils.http import urlencode
+
+                return redirect(f"{reverse('accounts:login')}?{urlencode({'next': pending_next})}")
             return redirect("accounts:login")
-        form.add_error(None, "The code is invalid, expired, or already used.")
+
+        error_msg = "The code is invalid, expired, or already used."
+        if user and user.account_status == AccountStatus.PENDING:
+            latest = (
+                VerificationChallenge.objects.filter(
+                    user=user,
+                    purpose=VerificationPurpose.ACCOUNT,
+                    consumed_at__isnull=True,
+                )
+                .order_by("-created_at")
+                .first()
+            )
+            if latest is None or latest.expires_at <= timezone.now():
+                error_msg = "This verification code has expired. Request a new code below."
+            elif latest.failed_attempts >= MAX_FAILED_ATTEMPTS:
+                error_msg = "Too many failed attempts. Request a new code below."
+            else:
+                error_msg = "The verification code is incorrect. Please check and try again."
+        form.add_error(None, error_msg)
+
+    masked_identifier = ""
+    is_email_verification = True
+    if session_identifier:
+        if "@" in session_identifier:
+            masked_identifier = mask_email_address(session_identifier)
+            is_email_verification = True
+        else:
+            masked_identifier = mask_phone_number(session_identifier)
+            is_email_verification = False
+
+    cooldown_until = int(request.session.get("verification_cooldown_until") or 0)
+    now_ts = int(timezone.now().timestamp())
+    cooldown_remaining = max(0, cooldown_until - now_ts)
+
     return render(
         request,
         "accounts/verify.html",
@@ -212,8 +324,86 @@ def verify_account(request):
             "form": form,
             "request_submitted": request_submitted,
             "verification_code_only": verification_code_only,
+            "masked_identifier": masked_identifier,
+            "is_email_verification": is_email_verification,
+            "cooldown_remaining": cooldown_remaining,
+            "allow_change_email": bool(
+                verification_code_only and not request.session.get("pending_invitation_next")
+            ),
         },
     )
+
+
+@limited_by_ip(scope="verification-send", limit=5, window_seconds=3600)
+@require_POST
+def verification_resend(request):
+    identifier = request.session.get("verification_identifier", "")
+    if not identifier:
+        return redirect("accounts:verification_start")
+
+    user = _find_account(identifier)
+    cooldown_seconds = int(
+        getattr(
+            settings,
+            "DEVELOPMENT_VERIFICATION_SEND_COOLDOWN_SECONDS",
+            SEND_COOLDOWN_SECONDS,
+        )
+    )
+    if user and user.account_status == AccountStatus.PENDING:
+        try:
+            issue_challenge(user, VerificationPurpose.ACCOUNT)
+        except VerificationRateLimited as exc:
+            request.session["verification_cooldown_until"] = (
+                int(timezone.now().timestamp()) + exc.retry_after
+            )
+            messages.warning(
+                request,
+                f"Please wait {exc.retry_after} seconds before requesting another code.",
+            )
+            return redirect("accounts:verify")
+        except VerificationDeliveryError:
+            messages.error(
+                request,
+                "We could not resend the verification code right now. Please try again.",
+            )
+            return redirect("accounts:verify")
+        except VerificationUnavailable:
+            messages.error(
+                request,
+                "Verification delivery is temporarily unavailable.",
+            )
+            return redirect("accounts:verify")
+
+    request.session["verification_request_submitted"] = True
+    request.session["verification_cooldown_until"] = (
+        int(timezone.now().timestamp()) + cooldown_seconds
+    )
+    messages.success(request, "A new verification code has been sent.")
+    return redirect("accounts:verify")
+
+
+@require_POST
+def verification_change_email(request):
+    if request.session.get("pending_invitation_next"):
+        messages.error(request, "Invitation email addresses cannot be changed.")
+        return redirect("accounts:verify")
+    identifier = request.session.get("verification_identifier", "")
+    if identifier:
+        user = _find_account(identifier)
+        if user and user.account_status == AccountStatus.PENDING:
+            VerificationChallenge.objects.filter(
+                user=user,
+                purpose=VerificationPurpose.ACCOUNT,
+                consumed_at__isnull=True,
+            ).update(consumed_at=timezone.now())
+    for key in (
+        "verification_identifier",
+        "verification_code_only",
+        "verification_request_submitted",
+        "verification_cooldown_until",
+    ):
+        request.session.pop(key, None)
+    return redirect("accounts:register")
 
 
 def _wants_json(request) -> bool:

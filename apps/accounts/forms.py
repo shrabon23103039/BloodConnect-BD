@@ -126,6 +126,21 @@ class RegistrationForm(forms.Form):
                 validate_password(password1, user=candidate)
             except ValidationError as error:
                 self.add_error("password1", error)
+        if self.is_bound:
+            forbidden_fields = {
+                "role",
+                "account_role",
+                "user_role",
+                "groups",
+                "is_staff",
+                "is_superuser",
+                "organization",
+                "organization_type",
+            }
+            if any(field in self.data for field in forbidden_fields):
+                raise ValidationError(
+                    "Privileged account roles and organizations require an administrator invitation."
+                )
         return cleaned_data
 
 

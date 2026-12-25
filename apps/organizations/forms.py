@@ -83,3 +83,34 @@ class OrganizationMemberAddForm(forms.Form):
         if user is None:
             raise forms.ValidationError("No registered account found with that email.")
         return user
+
+
+class RoleInvitationCreateForm(forms.Form):
+    """Super Admin form for issuing Hospital, Blood Bank, or Volunteer invitations."""
+
+    from apps.organizations.models import InvitationCategory, Organization
+
+    category = forms.ChoiceField(choices=InvitationCategory.choices, label="Invitation type")
+    email = forms.EmailField(max_length=254, label="Recipient email")
+    organization = forms.ModelChoiceField(
+        required=False,
+        queryset=Organization.objects.order_by("name"),
+        empty_label="— Create new organization on acceptance —",
+        label="Existing organization (optional)",
+    )
+    organization_name = forms.CharField(
+        required=False, max_length=180, label="New organization name"
+    )
+    organization_registration_number = forms.CharField(
+        required=False, max_length=100, label="Registration number"
+    )
+    organization_address = forms.CharField(
+        required=False, max_length=255, label="Organization address"
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name, field in self.fields.items():
+            field.widget.attrs["class"] = (
+                "form-select" if name in {"category", "organization"} else "form-control"
+            )

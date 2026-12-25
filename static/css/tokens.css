@@ -12,6 +12,7 @@
   /* Restrained Blood-Red Accent */
   --bc-crimson: #C8101E;
   --bc-crimson-hover: #A20B17;
+  --bc-crimson-text: #9E1B24;
   --bc-crimson-soft: #FEF2F2;
   --bc-crimson-border: #FECACA;
 
@@ -86,6 +87,12 @@
   --bc-z-topbar: 1010;
   --bc-z-sidebar: 1020;
   --bc-z-toast: 1080;
+
+  /* Bootstrap Brand Alignment */
+  --bs-primary: var(--bc-crimson);
+  --bs-primary-rgb: 200, 16, 30;
+  --bs-link-color: var(--bc-crimson-text);
+  --bs-link-hover-color: var(--bc-crimson-hover);
 }
 
 @media (prefers-reduced-motion: reduce) {

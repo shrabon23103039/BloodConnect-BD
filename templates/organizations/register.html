@@ -1,30 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Register Hospital or Blood Bank · BloodConnect BD{% endblock %}
+{% block title %}Invitation Required · BloodConnect BD{% endblock %}
 {% block content %}
 <section class="section bc-fade-in"><div class="container reading-width">
   <div class="bc-page-header">
     <div>
-      <p class="bc-page-eyebrow">Institutional onboarding</p>
-      <h1 class="bc-page-title">Register a Hospital or Blood Bank</h1>
-      <p class="bc-page-subtitle">Institutional accounts remain in Pending Verification until reviewed and approved by a Super Admin. Unverified organizations cannot publish verified inventory.</p>
+      <p class="bc-page-eyebrow">Institutional access</p>
+      <h1 class="bc-page-title">Hospital &amp; Blood Bank onboarding is invitation-only</h1>
+      <p class="bc-page-subtitle">Public self-registration is disabled for institutional accounts. A BloodConnect BD administrator must issue a single-use invitation to your verified email address.</p>
     </div>
   </div>
-  <form method="post" class="bc-card">
-    {% csrf_token %}
-    {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-    <div class="row g-3">
-      {% for field in form %}
-      <div class="col-md-6">
-        {{ field.label_tag }}
-        {{ field }}
-        {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
-      </div>
-      {% endfor %}
+  <div class="bc-card">
+    <p class="mb-3">If you already received an invitation email, open the link in that email to create or sign in to your account and accept access.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="bc-btn bc-btn--primary" href="{% url 'home' %}">Back to home</a>
+      <a class="bc-btn bc-btn--outline" href="{% url 'accounts:login' %}">Sign in</a>
     </div>
-    <div class="d-flex flex-wrap gap-2 mt-4">
-      <button class="bc-btn bc-btn--primary" type="submit">Submit for verification</button>
-      <a class="bc-btn bc-btn--outline" href="{% url 'home' %}">Cancel</a>
-    </div>
-  </form>
+  </div>
 </div></section>
 {% endblock %}

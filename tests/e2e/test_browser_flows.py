@@ -103,13 +103,9 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         recipient_page.get_by_label("I accept the Terms of Service.").check()
         recipient_page.get_by_label("I acknowledge the Privacy Notice.").check()
         recipient_page.get_by_role("button", name="Create account").click()
-        assert recipient_page.get_by_role(
-            "heading", name="Account created — verification required"
-        ).is_visible()
-        recipient_page.get_by_role("link", name="Continue to verification").click()
-        recipient_page.get_by_label("Email or phone").fill(RECIPIENT_EMAIL)
-        recipient_page.get_by_role("button", name="Send or resend code").click()
-        assert recipient_page.url.endswith(reverse("accounts:verify"))
+        expect(
+            recipient_page.get_by_role("heading", name="Verify your email address")
+        ).to_be_visible()
         code = mock_verification_provider.messages[-1].code
         assert (
             recipient_page.locator("input[name='identifier']").input_value()
@@ -117,7 +113,7 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         )
         assert len(mock_verification_provider.messages) == 1
         recipient_page.locator("input[name='code']").fill(code)
-        recipient_page.get_by_role("button", name="Verify account").click()
+        recipient_page.get_by_role("button", name="Verify Email").click()
         assert recipient_page.url.endswith(reverse("accounts:login"))
         assert recipient_page.get_by_text(
             "Your email has been verified. You can now sign in."

@@ -62,6 +62,21 @@ urlpatterns = [
         name="superadmin_assign_report",
     ),
     path(
+        "app/admin-console/invitations/create/",
+        org_admin_views.superadmin_create_invitation,
+        name="superadmin_create_invitation",
+    ),
+    path(
+        "app/admin-console/invitations/<uuid:invitation_id>/revoke/",
+        org_admin_views.superadmin_revoke_invitation,
+        name="superadmin_revoke_invitation",
+    ),
+    path(
+        "app/admin-console/invitations/<uuid:invitation_id>/reissue/",
+        org_admin_views.superadmin_reissue_invitation,
+        name="superadmin_reissue_invitation",
+    ),
+    path(
         "app/connections/chat/",
         connection_views.connection_inbox,
         name="connection_inbox",

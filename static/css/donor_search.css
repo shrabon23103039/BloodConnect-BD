@@ -791,14 +791,14 @@
 
 .donor-search__availability {
   align-items: center;
-  color: #10834c;
+  color: var(--bc-success, #067647);
   display: inline-flex;
   font-size: .75rem;
   font-weight: 650;
   gap: .32rem;
   margin-top: .35rem;
   padding: .2rem .55rem;
-  background: #e8f8ed;
+  background: var(--bc-success-soft, #ECFDF3);
   border-radius: 20px;
 }
 
@@ -1553,8 +1553,8 @@
   margin: .15rem 0 0;
 }
 .donor-search__stat-sub {
-  color: var(--finder-muted);
-  font-size: .7rem;
+  color: var(--bc-text-secondary, #334155);
+  font-size: .72rem;
   margin: .08rem 0 0;
 }
 
@@ -1720,5 +1720,108 @@
   }
   .donor-search__radius-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.donor-search__control-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  color: #1d2939;
+  margin-bottom: 0.45rem;
+}
+
+.donor-search__location-input-wrap {
+  display: flex;
+  gap: 0.5rem;
+  align-items: stretch;
+}
+
+.donor-search__location-input-wrap .form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.donor-search__location-input-wrap .btn {
+  min-height: 44px;
+  min-width: 68px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 767.98px) {
+  .donor-search__hero-art {
+    display: none;
+  }
+  .donor-search__hero {
+    padding: 1rem 1.1rem;
+  }
+  .donor-search__stat-card {
+    padding: 0.65rem 0.8rem;
+    gap: 0.6rem;
+  }
+  .donor-search__stat-sub {
+    display: none;
+  }
+}
+
+.donor-search__suggestions {
+  margin-top: 0.35rem;
+  border: 1px solid #d0d5dd;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.1);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.donor-search__suggestions button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #f2f4f7;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.92rem;
+  color: #1d2939;
+  cursor: pointer;
+}
+
+.donor-search__suggestions button:last-child {
+  border-bottom: 0;
+}
+
+.donor-search__suggestions button:hover,
+.donor-search__suggestions button:focus-visible {
+  background: #fff4f5;
+  color: #9e1b24;
+  outline: none;
+}
+
+.donor-search__radius-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.donor-search__radius-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #475467;
+  margin-right: 0.2rem;
+}
+
+.donor-search__radius-btn[aria-pressed="true"] {
+  background-color: #c8101e;
+  border-color: #c8101e;
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .donor-search__location-status[data-status-state="loading"] .donor-search__location-status-icon svg {
+    animation: none;
   }
 }

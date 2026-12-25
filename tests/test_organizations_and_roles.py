@@ -32,11 +32,17 @@ def _active_user(email, name, *, is_superuser=False):
 
 @pytest.mark.django_db
 def test_organization_verification_gate_and_superadmin_approval(client):
+    from apps.organizations.invitations import accept_role_invitation, create_role_invitation
+    from apps.organizations.models import InvitationCategory
+    from django.core import mail
+
     org_user = _active_user("org.admin@example.com", "Dhaka Clinic Admin")
     superadmin = _active_user("super.admin@example.com", "Platform Super Admin", is_superuser=True)
 
+    # Public/self-service organization registration is blocked
     client.force_login(org_user)
-    reg_res = client.post(
+    assert client.get(reverse("organizations:register")).status_code == 403
+    assert client.post(
         reverse("organizations:register"),
         {
             "name": "Dhaka Central Blood Bank",
@@ -44,8 +50,23 @@ def test_organization_verification_gate_and_superadmin_approval(client):
             "registration_number": "DGHS-BB-991",
             "address": "Mirpur Road, Dhaka",
         },
+    ).status_code == 403
+    assert not Organization.objects.filter(registration_number="DGHS-BB-991").exists()
+
+    # Super Admin invites Blood Bank administrator
+    res = create_role_invitation(
+        actor=superadmin,
+        email="org.admin@example.com",
+        category=InvitationCategory.BLOOD_BANK,
+        organization_name="Dhaka Central Blood Bank",
+        organization_registration_number="DGHS-BB-991",
+        organization_address="Mirpur Road, Dhaka",
     )
-    assert reg_res.status_code == 302
+    assert res.email_sent is True
+    raw_token = mail.outbox[-1].body.split("/app/organization/invitations/")[1].split("/")[0]
+
+    # Invited user accepts invitation -> creates PENDING organization (not auto-verified)
+    accept_role_invitation(raw_token=raw_token, user=org_user)
     org = Organization.objects.get(registration_number="DGHS-BB-991")
     assert org.verification_status == OrganizationVerificationStatus.PENDING
 

@@ -77,9 +77,8 @@ def test_seed_local_demo_is_idempotent_and_safe(client):
         reverse("donors:search"),
         {"latitude": "23.8041", "longitude": "90.3667", "radius_km": "10"},
     )
-    assert nearby.context["invalid_filters"]
+    assert not nearby.context["invalid_filters"]
     assert nearby.context["page_obj"].paginator.count == 0
-    assert "23.8041" not in nearby.content.decode()
 
     # Second run must be completely idempotent.
     out2 = StringIO()
@@ -206,7 +205,7 @@ def test_dhaka_chat_demo_dry_run_and_full_approval_to_chat_workflow(client):
             "radius_km": "10",
         },
     )
-    assert nearby_b_plus.context["invalid_filters"]
+    assert not nearby_b_plus.context["invalid_filters"]
     assert nearby_b_plus.context["page_obj"].paginator.count == 0
     assert donor_user.display_name not in nearby_b_plus.content.decode()
 

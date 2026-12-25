@@ -6,7 +6,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -17,7 +17,17 @@ from apps.audit.models import AuditEvent
 from apps.audit.services import record_audit_event
 from apps.donors.models import DonorProfile
 from apps.moderation.models import ReportStatus, UserReport
-from apps.organizations.models import Organization, OrganizationVerificationStatus
+from apps.organizations.forms import RoleInvitationCreateForm
+from apps.organizations.invitations import (
+    create_role_invitation,
+    reissue_role_invitation,
+    revoke_role_invitation,
+)
+from apps.organizations.models import (
+    Organization,
+    OrganizationVerificationStatus,
+    RoleInvitation,
+)
 from apps.organizations.services import set_organization_verification
 from apps.requests.models import BloodRequest, BloodRequestStatus
 
@@ -43,6 +53,9 @@ def superadmin_console(request):
     )[:30]
     volunteers = User.objects.filter(groups__name=AccountRole.VOLUNTEER)
     moderators = User.objects.filter(groups__name=AccountRole.MODERATOR)
+    invitations = RoleInvitation.objects.select_related(
+        "organization", "invited_by", "accepted_by"
+    ).order_by("-created_at")[:30]
 
     metrics = {
         "active_users": User.objects.filter(account_status=AccountStatus.ACTIVE).count(),
@@ -66,6 +79,8 @@ def superadmin_console(request):
             "staff_candidates": staff_candidates,
             "volunteers": volunteers,
             "moderators": moderators,
+            "invitations": invitations,
+            "invitation_form": RoleInvitationCreateForm(),
         },
     )
 
@@ -150,4 +165,82 @@ def superadmin_assign_report(request, report_id):
             metadata={"to_status": report.status, "reason_code": "ASSIGNED_TO_VOLUNTEER"},
         )
     messages.success(request, f"Report assigned to {volunteer.display_name}.")
+    return redirect("superadmin_console")
+
+
+@login_required
+@require_POST
+def superadmin_create_invitation(request):
+    _require_superadmin(request.user)
+    form = RoleInvitationCreateForm(request.POST)
+    if not form.is_valid():
+        first_error = next(iter(form.errors.values()))[0]
+        messages.error(request, first_error)
+        return redirect("superadmin_console")
+
+    data = form.cleaned_data
+    try:
+        result = create_role_invitation(
+            actor=request.user,
+            email=data["email"],
+            category=data["category"],
+            organization=data.get("organization"),
+            organization_name=data.get("organization_name", ""),
+            organization_registration_number=data.get("organization_registration_number", ""),
+            organization_address=data.get("organization_address", ""),
+            request=request,
+        )
+    except ValidationError as error:
+        msg = "; ".join(error.messages) if hasattr(error, "messages") else str(error)
+        messages.error(request, msg)
+        return redirect("superadmin_console")
+
+    if result.email_sent:
+        messages.success(
+            request,
+            f"Invitation sent to {result.invitation.email}.",
+        )
+    else:
+        messages.warning(request, result.email_error)
+    return redirect("superadmin_console")
+
+
+@login_required
+@require_POST
+def superadmin_revoke_invitation(request, invitation_id):
+    _require_superadmin(request.user)
+    try:
+        inv = revoke_role_invitation(actor=request.user, invitation_id=invitation_id)
+    except RoleInvitation.DoesNotExist:
+        messages.error(request, "Invitation not found.")
+        return redirect("superadmin_console")
+    except ValidationError as error:
+        msg = "; ".join(error.messages) if hasattr(error, "messages") else str(error)
+        messages.error(request, msg)
+        return redirect("superadmin_console")
+    messages.success(request, f"Invitation for {inv.email} revoked.")
+    return redirect("superadmin_console")
+
+
+@login_required
+@require_POST
+def superadmin_reissue_invitation(request, invitation_id):
+    _require_superadmin(request.user)
+    try:
+        result = reissue_role_invitation(
+            actor=request.user,
+            invitation_id=invitation_id,
+            request=request,
+        )
+    except RoleInvitation.DoesNotExist:
+        messages.error(request, "Invitation not found.")
+        return redirect("superadmin_console")
+    except ValidationError as error:
+        msg = "; ".join(error.messages) if hasattr(error, "messages") else str(error)
+        messages.error(request, msg)
+        return redirect("superadmin_console")
+    if result.email_sent:
+        messages.success(request, f"Invitation reissued to {result.invitation.email}.")
+    else:
+        messages.warning(request, result.email_error)
     return redirect("superadmin_console")

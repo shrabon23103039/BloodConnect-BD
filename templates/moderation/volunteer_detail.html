@@ -6,15 +6,38 @@
     <div>
       <p class="bc-page-eyebrow">Volunteer triage</p>
       <h1 class="bc-page-title">{{ report.get_reason_display }}</h1>
-      <p class="bc-page-subtitle">Submitted {{ report.created_at|date:"M j, Y H:i" }} · Status: {{ report.get_status_display }}</p>
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+        {% if report.status == 'OPEN' or report.status == 'UNDER_REVIEW' %}
+          <span class="bc-status-pill bc-status-pill--pending">{{ report.get_status_display }}</span>
+        {% elif report.status == 'RESOLVED' %}
+          <span class="bc-status-pill bc-status-pill--verified">{{ report.get_status_display }}</span>
+        {% else %}
+          <span class="bc-status-pill bc-status-pill--neutral">{{ report.get_status_display }}</span>
+        {% endif %}
+        <span class="bc-badge bc-badge--teal">Assigned to you</span>
+        {% if report.escalated_at or report.escalation_note %}
+          <span class="bc-badge bc-badge--danger">Escalated</span>
+        {% endif %}
+        <span class="small text-muted">Submitted {{ report.created_at|date:"M j, Y · H:i" }}</span>
+      </div>
     </div>
     <a class="bc-btn bc-btn--outline" href="{% url 'moderation:volunteer_queue' %}">Back to queue</a>
   </div>
   {% if messages %}{% for message in messages %}<div class="alert alert-danger" role="alert">{{ message }}</div>{% endfor %}{% endif %}
   <div class="bc-card mb-4">
-    <h2 class="h6 text-muted text-uppercase">Report description</h2>
+    <h2 class="h6 text-muted text-uppercase mb-2">Report description</h2>
     <p class="mb-0">{{ report.description }}</p>
   </div>
+  {% if report.escalated_at or report.escalation_note %}
+  <div class="bc-card bc-card--compact mb-4">
+    <div class="bc-card__header mb-2">
+      <h2 class="h6 mb-0">Current Escalation Status</h2>
+      <span class="bc-badge bc-badge--danger">Escalated</span>
+    </div>
+    {% if report.escalated_at %}<p class="small text-muted mb-1">Escalated {{ report.escalated_at|date:"M j, Y · H:i" }}</p>{% endif %}
+    {% if report.escalation_note %}<p class="small mb-0">{{ report.escalation_note|linebreaksbr }}</p>{% endif %}
+  </div>
+  {% endif %}
   <form method="post" action="{% url 'moderation:volunteer_escalate' report.pk %}" class="bc-card">
     {% csrf_token %}
     <h2 class="h5 mb-2">Escalate to Moderator</h2>

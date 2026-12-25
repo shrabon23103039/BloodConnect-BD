@@ -74,7 +74,7 @@
             {% if unread_notification_count %}<span class="app-notification-count" aria-hidden="true">{{ unread_notification_count }}</span>{% endif %}
           </a>
           <div class="app-profile-menu" id="app-profile-menu">
-            <button class="app-user-chip app-profile-trigger" type="button" id="app-profile-trigger" aria-expanded="false" aria-haspopup="menu" aria-controls="app-profile-dropdown">
+            <button class="app-user-chip app-profile-trigger" type="button" id="app-profile-trigger" aria-label="Account menu for {{ user.display_name|default:user.get_username }}" aria-expanded="false" aria-haspopup="menu" aria-controls="app-profile-dropdown">
               <span class="app-user-avatar" aria-hidden="true">{{ user.display_name|default:user.get_username|slice:":1"|upper }}</span>
               <span class="app-user-name">{{ user.display_name|default:user.get_username }}</span>
               <svg class="app-profile-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>
@@ -171,7 +171,7 @@
       <nav aria-label="Footer navigation" class="footer-links">
         <a href="{% url 'how_it_works' %}">How it works</a>
         <a href="{% url 'privacy' %}">Privacy</a>
-        <a href="{% url 'terms' %}">Terms (draft)</a>
+        <a href="{% url 'terms' %}">Terms</a>
         <a href="{% url 'safety' %}">Help and safety</a>
         <a href="{% url 'contact' %}">Contact</a>
       </nav>

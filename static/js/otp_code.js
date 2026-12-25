@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const codeInput = document.querySelector("[data-one-time-code]");
   const status = document.querySelector("[data-otp-paste-status]");
   if (!codeInput || !status) return;
@@ -34,4 +34,32 @@
         : "No single six-digit code was found. Enter or paste one six-digit code.";
     }
   });
+})();
+
+
+(() => {
+  const codeInput = document.querySelector("[data-one-time-code]");
+  if (codeInput && !codeInput.value) {
+    codeInput.focus();
+  }
+
+  const resendBtn = document.querySelector("[data-resend-button]");
+  const resendLabel = document.querySelector("[data-resend-label]");
+  if (!resendBtn || !resendLabel) return;
+
+  let remaining = parseInt(resendBtn.dataset.resendCountdown || "0", 10);
+  if (!Number.isFinite(remaining) || remaining <= 0) return;
+
+  const update = () => {
+    if (remaining <= 0) {
+      resendBtn.disabled = false;
+      resendLabel.textContent = "Resend code";
+      return;
+    }
+    resendBtn.disabled = true;
+    resendLabel.textContent = `Resend code in ${remaining}s`;
+    remaining -= 1;
+    window.setTimeout(update, 1000);
+  };
+  update();
 })();
