@@ -382,3 +382,52 @@ def test_invitation_hourly_rate_limit():
             email="limit.overflow@example.test",
             category=InvitationCategory.VOLUNTEER,
         )
+
+
+@pytest.mark.django_db
+def test_accept_invitation_http_invalid_nonexistent_expired_and_reused_tokens(client):
+    cache.clear()
+    superadmin = _active_user("s3.super8@example.test", "Super Admin", is_superuser=True)
+    invitee = _active_user("s3.invitee8@example.test", "Invitee Eight")
+
+    # 1. Anonymous invalid / nonexistent token -> controlled 404 (never HTTP 500)
+    for bad_token in ("invalid-synthetic-token-123", "nonexistent_url_safe_token_abc123"):
+        resp = client.get(reverse("organizations:accept_invitation", args=[bad_token]))
+        assert resp.status_code == 404
+        assert "This invitation link is invalid." in resp.content.decode("utf-8")
+
+    # 2. Valid invitation accepted once -> subsequent GET/POST returns 410 / ValidationError
+    create_role_invitation(
+        actor=superadmin,
+        email=invitee.email,
+        category=InvitationCategory.VOLUNTEER,
+    )
+    raw_token = _extract_token_from_mail()
+    client.force_login(invitee)
+    post_resp = client.post(reverse("organizations:accept_invitation", args=[raw_token]))
+    assert post_resp.status_code == 302
+    assert has_role(invitee, AccountRole.VOLUNTEER)
+
+    reused_get = client.get(reverse("organizations:accept_invitation", args=[raw_token]))
+    assert reused_get.status_code == 410
+    assert "already been accepted" in reused_get.content.decode("utf-8")
+
+    with pytest.raises(ValidationError):
+        accept_role_invitation(raw_token=raw_token, user=invitee)
+
+    # 3. Expired token -> controlled 410
+    create_role_invitation(
+        actor=superadmin,
+        email="s3.expired8@example.test",
+        category=InvitationCategory.VOLUNTEER,
+    )
+    expired_token = _extract_token_from_mail()
+    RoleInvitation.objects.filter(email="s3.expired8@example.test").update(
+        created_at=timezone.now() - timedelta(hours=73),
+        expires_at=timezone.now() - timedelta(minutes=1),
+    )
+    client.logout()
+    expired_resp = client.get(reverse("organizations:accept_invitation", args=[expired_token]))
+    assert expired_resp.status_code == 410
+    assert "expired" in expired_resp.content.decode("utf-8").lower()
+
