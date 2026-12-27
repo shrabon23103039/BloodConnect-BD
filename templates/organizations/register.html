@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Invitation Required · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="section bc-fade-in"><div class="container reading-width">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Institutional access</p>
+      <h1 class="bc-page-title">Hospital &amp; Blood Bank onboarding is invitation-only</h1>
+      <p class="bc-page-subtitle">Public self-registration is disabled for institutional accounts. A BloodConnect BD administrator must issue a single-use invitation to your verified email address.</p>
+    </div>
+  </div>
+  <div class="bc-card">
+    <p class="mb-3">If you already received an invitation email, open the link in that email to create or sign in to your account and accept access.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="bc-btn bc-btn--primary" href="{% url 'home' %}">Back to home</a>
+      <a class="bc-btn bc-btn--outline" href="{% url 'accounts:login' %}">Sign in</a>
+    </div>
+  </div>
+</div></section>
+{% endblock %}

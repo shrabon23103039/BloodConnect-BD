@@ -127,21 +127,21 @@ def test_blood_group_selection_grid_filtering_keyboard_and_responsive(live_serve
         # 1. All 8 blood groups + "Any blood group" are visible without opening a dropdown.
         group = page.get_by_role("radiogroup", name="Blood group")
         expect(group).to_be_visible()
-        expect(page.locator("form input[name='latitude']")).to_have_count(0)
-        expect(page.locator("form input[name='longitude']")).to_have_count(0)
-        expect(page.locator("form input[name='radius_km']")).to_have_count(0)
+        expect(page.locator("form input[name='location_label']")).to_have_count(1)
+        expect(page.locator("form input[name='latitude']")).to_have_count(1)
+        expect(page.locator("form input[name='longitude']")).to_have_count(1)
+        expect(page.locator("form input[name='radius_km']")).to_have_count(1)
         for label_text in ("Any blood group", "A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"):
             expect(group.get_by_text(label_text, exact=True)).to_be_visible()
 
-        # 2. Coordinate and radius searches fail closed without echoing the submitted values.
+        # 2. Valid coordinate + radius search returns matching donors without exposing donor coordinates.
         expect(group.locator("input[value='']")).to_be_checked()
-        page.goto(f"{search_url}?latitude=23.8042&longitude=90.3667&radius_km=10")
+        page.goto(f"{search_url}?location_label=Mirpur&latitude=23.8042&longitude=90.3667&radius_km=5")
         expect(group.locator("input[value='']")).to_be_checked()
-        expect(page.get_by_text("Nearby donor matching is unavailable", exact=False).first).to_be_visible()
-        expect(page.get_by_text("Donor B Plus", exact=True)).to_be_hidden()
-        expect(page.get_by_text("Donor O Neg", exact=True)).to_be_hidden()
-        expect(page.locator("body")).not_to_contain_text("23.8042")
-        expect(page.locator("body")).not_to_contain_text("90.3667")
+        expect(page.get_by_text("Donor B Plus", exact=True)).to_be_visible()
+        expect(page.get_by_text("Donor O Neg", exact=True)).to_be_visible()
+        expect(page.locator("body")).not_to_contain_text("23.80420000")
+        expect(page.locator("body")).not_to_contain_text("90.36670000")
 
         # 3. Administrative search returns both synthetic donors.
         page.goto(search_url)
@@ -166,15 +166,14 @@ def test_blood_group_selection_grid_filtering_keyboard_and_responsive(live_serve
         expect(page.get_by_text("Donor O Neg", exact=True)).to_be_visible()
         expect(page.get_by_text("Donor B Plus", exact=True)).to_be_hidden()
 
-        # 6. Location + radius are not submitted; coordinate-based results are rejected.
-        page.goto(f"{search_url}?blood_group=B%2B&latitude=23.8042&longitude=90.3667&radius_km=10")
+        # 6. Invalid partial coordinate search fails closed; valid blood-group + location search works.
+        page.goto(f"{search_url}?blood_group=B%2B&latitude=23.8042")
         expect(group.locator("input[value='B+']")).to_be_checked()
-        expect(page.get_by_text("Nearby donor matching is unavailable", exact=False).first).to_be_visible()
+        expect(page.get_by_text("Select a valid location from Google search", exact=False).first).to_be_visible()
         expect(page.get_by_text("Donor B Plus", exact=True)).to_be_hidden()
-        expect(page.locator("body")).not_to_contain_text("23.8042")
-        expect(page.locator("body")).not_to_contain_text("90.3667")
 
-        # 7. "Any blood group" clears selection and shows both donors.
+        # 7. Clear location and "Any blood group" clears selection and shows both donors.
+        page.get_by_role("button", name="Clear").click()
         group.get_by_text("Any blood group", exact=True).click()
         expect(group.locator("input[value='']")).to_be_checked()
         page.get_by_role("button", name="Search donors").click()

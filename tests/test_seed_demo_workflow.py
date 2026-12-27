@@ -467,3 +467,20 @@ class SeedDemoWorkflowCommandTests(TestCase):
         self.assertIn("  users: 0", second_output)
         self.assertIn("  messages: 0", second_output)
 
+
+    def test_accepted_donor_synthetic_phone_avoids_existing_phone_collision(self):
+        # Pre-seed an existing user with a synthetic phone in the same range
+        # and verify repeated seeding never triggers a phone_e164 UNIQUE failure.
+        for index in range(100, 105):
+            User.objects.create_user(
+                phone_e164=f"+8801700100{index}",
+                display_name=f"Collision Guard {index}",
+                password=TEST_DEMO_PASSWORD,
+            )
+        self.run_seed()
+        phones = [
+            p
+            for p in User.objects.values_list("phone_e164", flat=True)
+            if p
+        ]
+        self.assertEqual(len(phones), len(set(phones)))

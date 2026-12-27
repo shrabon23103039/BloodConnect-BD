@@ -19,7 +19,8 @@ from apps.connections.models import (
     Message,
 )
 from apps.donors.models import DonorProfile
-from apps.requests.models import BloodRequest, BloodRequestStatus
+from apps.requests.models import BloodRequest, BloodRequestStatus, RequestUrgency
+from apps.requests.services import create_blood_request
 from apps.donors.services import has_current_contact_consent
 from apps.audit.services import record_audit_event
 from apps.notifications.models import NotificationType
@@ -136,6 +137,68 @@ def create_contact_request(*, recipient, donor_profile_id, blood_request_id, mes
         raise ValidationError(
             "A contact request is already pending for this donor and request."
         ) from error
+
+
+@transaction.atomic
+def create_direct_contact_request(
+    *,
+    recipient,
+    donor_profile_id,
+    blood_request_id=None,
+    blood_group=None,
+    units_requested=1,
+    required_at=None,
+    urgency=RequestUrgency.NORMAL,
+    facility_name="",
+    message="",
+    now=None,
+):
+    """Create a contact request directly, auto-creating a private BloodRequest when omitted."""
+    now = now or timezone.now()
+    if blood_request_id is not None:
+        return create_contact_request(
+            recipient=recipient,
+            donor_profile_id=donor_profile_id,
+            blood_request_id=blood_request_id,
+            message=message,
+            now=now,
+        )
+
+    recipient = _active_user(recipient)
+    try:
+        donor = (
+            DonorProfile.objects.contactable()
+            .select_related("division", "district")
+            .get(pk=donor_profile_id)
+        )
+    except DonorProfile.DoesNotExist as error:
+        raise ValidationError("This donor is not currently accepting contact requests.") from error
+
+    needed_at = required_at or (now + timedelta(hours=24))
+    if needed_at <= now:
+        needed_at = now + timedelta(hours=24)
+
+    blood_request = create_blood_request(
+        user=recipient,
+        values={
+            "blood_group": blood_group or donor.blood_group,
+            "units_requested": units_requested or 1,
+            "required_at": needed_at,
+            "division": donor.division,
+            "district": donor.district,
+            "urgency": urgency or RequestUrgency.NORMAL,
+            "facility_name": (facility_name or "").strip(),
+            "public_listing_enabled": False,
+        },
+        publish=True,
+    )
+    return create_contact_request(
+        recipient=recipient,
+        donor_profile_id=donor_profile_id,
+        blood_request_id=blood_request.pk,
+        message=message,
+        now=now,
+    )
 
 
 @transaction.atomic

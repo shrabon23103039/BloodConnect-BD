@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}{{ organization.name }} · Hospital & Blood Bank · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="bc-fade-in">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">{{ organization.get_organization_type_display }} workspace</p>
+      <h1 class="bc-page-title">{{ organization.name }}</h1>
+      <p class="bc-page-subtitle">{{ organization.address }}{% if organization.district %} · {{ organization.district.name_en }}{% endif %} · Reg #{{ organization.registration_number }}</p>
+    </div>
+    <div>
+      {% if organization.is_verified %}
+        <span class="bc-pill bc-pill--teal">Verified Institution</span>
+      {% elif organization.verification_status == 'PENDING' %}
+        <span class="bc-pill bc-pill--warning">Pending Verification</span>
+      {% else %}
+        <span class="bc-pill bc-pill--danger">Suspended</span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+
+  {% if not organization.is_verified %}
+  <div class="bc-card mb-4" role="status">
+    <h2 class="h5 mb-2">Institutional verification required</h2>
+    <p class="text-muted mb-0">This organization is currently <strong>{{ organization.get_verification_status_display }}</strong>. Unverified institutions cannot publish blood requirements, display verified blood inventory, or manage staff.</p>
+  </div>
+  {% else %}
+  <div class="bc-kpi-grid">
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Active Blood Needs</span><strong class="bc-kpi-value" data-count-up>{{ needs|length }}</strong></div>
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Verified Blood Groups</span><strong class="bc-kpi-value" data-count-up>{{ inventory|length }}</strong></div>
+    <div class="bc-kpi-card"><span class="bc-kpi-label">Authorized Staff</span><strong class="bc-kpi-value" data-count-up>{{ members|length }}</strong></div>
+  </div>
+
+  <div class="row g-4 mb-4">
+    <div class="col-lg-6">
+      <div class="bc-card h-100">
+        <h2 class="h5 mb-1">Institutional Blood Requirements</h2>
+        <p class="text-muted small mb-3">Publish verified hospital or blood bank blood needs.</p>
+        <form method="post" action="{% url 'organizations:add_need' %}" class="row g-2 mb-4">
+          {% csrf_token %}
+          <div class="col-sm-4">
+            <label for="{{ need_form.blood_group.id_for_label }}" class="form-label small fw-semibold mb-1">Blood group</label>
+            {{ need_form.blood_group }}
+          </div>
+          <div class="col-sm-4">
+            <label for="{{ need_form.units_needed.id_for_label }}" class="form-label small fw-semibold mb-1">Units needed</label>
+            {{ need_form.units_needed }}
+          </div>
+          <div class="col-sm-4">
+            <label for="{{ need_form.urgency.id_for_label }}" class="form-label small fw-semibold mb-1">Urgency</label>
+            {{ need_form.urgency }}
+          </div>
+          <div class="col-12">
+            <label for="{{ need_form.notes.id_for_label }}" class="form-label small fw-semibold mb-1">Coordination notes (optional)</label>
+            {{ need_form.notes }}
+          </div>
+          <div class="col-12"><button class="bc-btn bc-btn--primary" type="submit">Post blood need</button></div>
+        </form>
+        {% if needs %}
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr><th>Group</th><th>Units</th><th>Urgency</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              {% for need in needs %}
+              <tr>
+                <td><span class="bc-blood-badge">{{ need.get_blood_group_display }}</span></td>
+                <td>{{ need.units_needed }}</td>
+                <td>{{ need.get_urgency_display }}</td>
+                <td><span class="bc-pill bc-pill--navy">{{ need.get_status_display }}</span></td>
+                <td>
+                  {% if need.status == 'OPEN' %}
+                  <div class="d-flex flex-wrap gap-1">
+                    <form method="post" action="{% url 'organizations:transition_need' need.pk 'FULFILLED' %}">{% csrf_token %}<button class="bc-btn bc-btn--outline" type="submit">Fulfill</button></form>
+                    <form method="post" action="{% url 'organizations:transition_need' need.pk 'CLOSED' %}">{% csrf_token %}<button class="bc-btn bc-btn--outline" type="submit">Close</button></form>
+                  </div>
+                  {% else %}
+                  <span class="small text-muted">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="bc-empty-state"><h3>No active blood requirements</h3><p class="mb-0">Submit a verified requirement above when your facility needs blood units.</p></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="col-lg-6">
+      <div class="bc-card h-100">
+        <h2 class="h5 mb-1">Verified Blood Inventory</h2>
+        <p class="text-muted small mb-3">Only verified stock confirmed by authorized staff is displayed.</p>
+        <form method="post" action="{% url 'organizations:update_inventory' %}" class="row g-2 align-items-end mb-4">
+          {% csrf_token %}
+          <div class="col-sm-5">
+            <label for="{{ inventory_form.blood_group.id_for_label }}" class="form-label small fw-semibold mb-1">Blood group</label>
+            {{ inventory_form.blood_group }}
+          </div>
+          <div class="col-sm-4">
+            <label for="{{ inventory_form.units_available.id_for_label }}" class="form-label small fw-semibold mb-1">Units available</label>
+            {{ inventory_form.units_available }}
+          </div>
+          <div class="col-sm-3"><button class="bc-btn bc-btn--navy w-100" type="submit">Save</button></div>
+        </form>
+        {% if inventory %}
+        <div class="bc-table-wrap">
+          <table class="bc-table">
+            <thead><tr><th>Blood Group</th><th>Units Available</th><th>Updated</th></tr></thead>
+            <tbody>
+              {% for item in inventory %}
+              <tr>
+                <td><span class="bc-blood-badge">{{ item.get_blood_group_display }}</span></td>
+                <td><strong>{{ item.units_available }}</strong></td>
+                <td>{{ item.updated_at|date:"M j, H:i" }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="bc-empty-state"><h3>No verified inventory recorded</h3><p class="mb-0">Record confirmed unit counts above to track verified blood stock.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if is_org_admin %}
+  <section class="bc-card" aria-labelledby="org-staff-heading">
+    <h2 id="org-staff-heading" class="h5 mb-1">Authorized Staff Management</h2>
+    <p class="text-muted small mb-3">Add verified BloodConnect BD accounts to coordinate institutional needs and inventory.</p>
+    <form method="post" action="{% url 'organizations:add_member' %}" class="row g-2 align-items-end mb-3">
+      {% csrf_token %}
+      <div class="col-md-5">
+        <label for="{{ member_form.email.id_for_label }}" class="form-label small fw-semibold mb-1">Staff account email</label>
+        {{ member_form.email }}
+      </div>
+      <div class="col-md-4">
+        <label for="{{ member_form.member_role.id_for_label }}" class="form-label small fw-semibold mb-1">Staff role</label>
+        {{ member_form.member_role }}
+      </div>
+      <div class="col-md-3"><button class="bc-btn bc-btn--navy w-100" type="submit">Add staff</button></div>
+    </form>
+    <div class="bc-table-wrap">
+      <table class="bc-table">
+        <thead><tr><th>Name</th><th>Role</th><th>Added</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for m in members %}
+          <tr>
+            <td>{{ m.user.display_name }}</td>
+            <td><span class="bc-pill bc-pill--navy">{{ m.get_member_role_display }}</span></td>
+            <td>{{ m.created_at|date:"M j, Y" }}</td>
+            <td>
+              {% if is_org_admin %}
+                {% if m.member_role == "ADMIN" and active_admin_count <= 1 %}
+                <span class="small text-muted">Required admin</span>
+                {% else %}
+                <form method="post" action="{% url 'organizations:remove_member' m.pk %}">
+                  {% csrf_token %}
+                  <button class="bc-btn bc-btn--outline" type="submit">Remove</button>
+                </form>
+                {% endif %}
+              {% else %}
+                <span class="small text-muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

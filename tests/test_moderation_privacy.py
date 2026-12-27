@@ -20,7 +20,7 @@ from apps.audit.models import AuditEvent
 User = get_user_model()
 
 
-class ReportAndBlockServiceTests(TestCase):
+class BaseModerationTestCase(TestCase):
     def setUp(self):
         self.reporter = self.make_user("reporter@example.test")
         self.reported = self.make_user("reported@example.test")
@@ -36,6 +36,9 @@ class ReportAndBlockServiceTests(TestCase):
         user.account_status = AccountStatus.ACTIVE
         user.save(update_fields=["account_status", "updated_at"])
         return user
+
+
+class ReportAndBlockServiceTests(BaseModerationTestCase):
 
     def test_report_requires_controlled_reason_and_cannot_target_self(self):
         report = create_user_report(
@@ -88,7 +91,7 @@ class ReportAndBlockServiceTests(TestCase):
             create_user_block(blocker=self.reporter, blocked_user_id=self.reporter.pk)
 
 
-class ModeratorWorkflowTests(ReportAndBlockServiceTests):
+class ModeratorWorkflowTests(BaseModerationTestCase):
     def setUp(self):
         super().setUp()
         self.report = create_user_report(

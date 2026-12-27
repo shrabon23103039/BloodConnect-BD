@@ -1,4 +1,6 @@
-"""Owner-scoped donor profile writes and lifecycle transitions."""
+"""Owner-scoped donor profile writes, geo filtering, and lifecycle transitions."""
+
+import math
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -209,3 +211,68 @@ def deactivate_donor_profile(*, user, profile):
         source=ConsentSource.WEB,
     )
     return profile
+
+
+EARTH_RADIUS_KM = 6371.0
+
+
+def haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Return great-circle distance in kilometers between two WGS84 points."""
+    phi1 = math.radians(lat1)
+    phi2 = math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lng2 - lng1)
+    a = (
+        math.sin(d_phi / 2.0) ** 2
+        + math.cos(phi1) * math.cos(phi2) * (math.sin(d_lambda / 2.0) ** 2)
+    )
+    return 2.0 * EARTH_RADIUS_KM * math.asin(min(1.0, math.sqrt(a)))
+
+
+def bounding_box_for_radius(
+    latitude: float,
+    longitude: float,
+    radius_km: float,
+) -> tuple[float, float, float, float]:
+    """Return (min_lat, max_lat, min_lng, max_lng) bounding box for fast SQL pre-filtering."""
+    lat_delta = math.degrees(radius_km / EARTH_RADIUS_KM)
+    min_lat = max(-90.0, latitude - lat_delta)
+    max_lat = min(90.0, latitude + lat_delta)
+    cos_lat = max(0.01, abs(math.cos(math.radians(latitude))))
+    lng_delta = math.degrees(radius_km / (EARTH_RADIUS_KM * cos_lat))
+    min_lng = max(-180.0, longitude - lng_delta)
+    max_lng = min(180.0, longitude + lng_delta)
+    return min_lat, max_lat, min_lng, max_lng
+
+
+def filter_discoverable_donors_by_location(
+    queryset,
+    *,
+    latitude: float,
+    longitude: float,
+    radius_km: float,
+):
+    """Filter discoverable donors within radius_km without exposing raw coordinates."""
+    min_lat, max_lat, min_lng, max_lng = bounding_box_for_radius(
+        latitude, longitude, radius_km
+    )
+    candidates = queryset.filter(
+        donation_area_latitude__isnull=False,
+        donation_area_longitude__isnull=False,
+        donation_area_latitude__gte=min_lat,
+        donation_area_latitude__lte=max_lat,
+        donation_area_longitude__gte=min_lng,
+        donation_area_longitude__lte=max_lng,
+    )
+    matched: list[tuple[float, str, str, DonorProfile]] = []
+    for profile in candidates:
+        dist = haversine_km(
+            latitude,
+            longitude,
+            float(profile.donation_area_latitude),
+            float(profile.donation_area_longitude),
+        )
+        if dist <= radius_km:
+            matched.append((dist, (profile.public_alias or "").lower(), str(profile.id), profile))
+    matched.sort(key=lambda item: (item[0], item[1], item[2]))
+    return [item[3] for item in matched]

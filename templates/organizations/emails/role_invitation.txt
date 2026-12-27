@@ -1,0 +1,17 @@
+BloodConnect BD
+================
+
+You have been invited to join BloodConnect BD as a {{ category_label }}{% if organization_name %} administrator for {{ organization_name }}{% endif %}.
+
+Accept your invitation using the link below:
+{{ accept_url }}
+
+Important details:
+- This invitation is bound to this email address ({{ invitation.email }}).
+- It expires in {{ expiry_hours }} hours (on {{ expires_at|date:"Y-m-d H:i" }} UTC).
+- It can be used only once.
+- If you do not already have a BloodConnect BD account, you can create and verify one from the invitation link.
+- If you already have an account with this email address, sign in from the link to accept.
+
+Security notice: Do not share or forward this invitation link to anyone else.
+If you did not expect this invitation, you can safely ignore this email.

@@ -434,7 +434,7 @@ class LocationDropdownEndpointTests(TestCase):
         self.assertEqual(invalid_level.status_code, 400)
 
     def test_dropdown_forms_and_discovery_exclude_active_descendants_of_inactive_ancestors(self):
-        from apps.donors.search_forms import DonorSearchForm
+        from apps.donors.search_forms import AdministrativeDonorSearchForm
 
         Location.objects.filter(pk=self.division.pk).update(is_active=False)
         profile_form = DonorProfileForm({}, user=User.objects.create_user(
@@ -442,7 +442,7 @@ class LocationDropdownEndpointTests(TestCase):
         ))
         self.assertNotIn("division", profile_form.fields)
         self.assertNotIn("district", profile_form.fields)
-        search_form = DonorSearchForm({"division": str(self.division.pk), "district": str(self.district.pk)})
+        search_form = AdministrativeDonorSearchForm({"division": str(self.division.pk), "district": str(self.district.pk)})
         self.assertFalse(search_form.fields["district"].queryset.exists())
 
     def test_profile_and_finder_render_cascade_endpoint_even_when_dataset_is_empty(self):
@@ -458,8 +458,8 @@ class LocationDropdownEndpointTests(TestCase):
         finder = self.client.get(reverse("donors:search"))
         self.assertContains(profile, "data-location-picker-mode=\"donor-profile\"")
         self.assertContains(profile, "Map search is unavailable")
-        self.assertContains(finder, "data-location-options-url")
-        self.assertContains(finder, "Any district")
+        self.assertContains(finder, "data-location-picker-mode=\"find-donor\"")
+        self.assertContains(finder, "Google location search unavailable")
 
     def test_empty_location_notice_does_not_claim_existing_profile_was_never_created(self):
         user = User.objects.create_user(

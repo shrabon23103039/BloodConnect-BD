@@ -11,25 +11,22 @@ body:has(.signup-journey-page) {
 .signup-journey-page {
   min-height: calc(100vh - 170px);
   padding: clamp(2rem, 5vw, 4rem) 0;
-  background:
-    radial-gradient(ellipse at 7% 18%, rgb(255 224 227 / 62%), transparent 33rem),
-    radial-gradient(ellipse at 96% 85%, rgb(255 226 229 / 52%), transparent 35rem),
-    linear-gradient(115deg, #fff9fa, #fff 54%, #fff8f9);
+  background: var(--bc-bg-page, #F8FAFC);
 }
 
 .signup-journey-page .registration-page__container { max-width: 1160px; }
 .signup-journey-page .registration-card {
   grid-template-columns: minmax(300px, .78fr) minmax(0, 1.22fr);
-  border-color: #f0dfe1;
+  border-color: var(--bc-border, #E2E8F0);
   border-radius: 1.35rem;
-  box-shadow: 0 22px 58px rgb(26 38 60 / 9%);
+  box-shadow: var(--bc-shadow-md, 0 12px 28px rgb(15 23 42 / 9%));
 }
 .signup-journey-page .registration-intro {
   position: relative;
   overflow: hidden;
   justify-content: flex-start;
-  border-color: #f0dfe1;
-  background: linear-gradient(145deg, #fffafa 0%, #fff4f5 100%);
+  border-color: var(--bc-border, #E2E8F0);
+  background: linear-gradient(155deg, #F8FAFC 0%, #FFFFFF 100%);
 }
 .signup-journey-page .registration-card__header { position: relative; z-index: 1; margin-bottom: .8rem; }
 .signup-journey-page .registration-card__header .eyebrow { margin-bottom: .7rem; font-size: .82rem; letter-spacing: .045em; }
@@ -85,15 +82,15 @@ body:has(.signup-journey-page) {
 .signup-journey-page .registration-check input { width: 20px; height: 20px; }
 .signup-journey-page .registration-submit { min-height: 52px; border-radius: .7rem; font-size: 1rem; }
 .signup-journey-page .registration-sign-in { font-size: .95rem; }
-.registration-mode { border-color: #f0dfe1; background: #fff1f2; }
+.registration-mode { border-color: var(--bc-border, #E2E8F0); background: var(--bc-bg-subtle, #F1F5F9); }
 .registration-mode__option span { font-size: 1rem; }
-.registration-mode__option input:checked + span { border-color: #f2d4d7; color: var(--signup-red); }
+.registration-mode__option input:checked + span { border-color: var(--bc-crimson-border, #FECACA); color: var(--bc-crimson-text, #9E1B24); }
 .signup-journey-page .form-control:focus { border-color: #bd5961; box-shadow: 0 0 0 .22rem rgb(174 16 27 / 13%); }
 .signup-journey-page input:focus-visible,
 .signup-journey-page button:focus-visible,
 .signup-journey-page a:focus-visible,
 .password-reset-form input:focus-visible,
-.password-reset-form button:focus-visible { outline: 3px solid #175cd3; outline-offset: 3px; }
+.password-reset-form button:focus-visible { outline: 3px solid var(--brand-focus, #9E1B24); outline-offset: 3px; }
 
 .signup-social-card { grid-template-columns: minmax(300px, .82fr) minmax(0, 1.18fr) !important; }
 .signup-social-content { display: flex; flex-direction: column; justify-content: center; }

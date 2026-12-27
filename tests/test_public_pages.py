@@ -81,7 +81,7 @@ class PublicPageTests(TestCase):
 
         self.assertContains(
             response,
-            f'class="btn btn-brand landing-button landing-button--primary" href="{reverse("accounts:register")}"',
+            f'class="bc-btn bc-btn--navy landing-button" href="{reverse("accounts:register")}"',
         )
 
         self.assertContains(response, 'class="landing-page"')

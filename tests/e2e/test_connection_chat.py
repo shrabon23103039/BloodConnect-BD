@@ -302,9 +302,6 @@ def test_requester_and_donor_complete_contact_chat_and_notification_workflow(liv
         requester_page.locator("select[name='donor_profile']").select_option(
             str(donor.pk)
         )
-        requester_page.locator("select[name='blood_request']").select_option(
-            str(blood_request.pk)
-        )
         requester_page.locator("textarea[name='message']").fill(
             "Synthetic contact request text"
         )
@@ -352,6 +349,9 @@ def test_requester_and_donor_complete_contact_chat_and_notification_workflow(liv
         requester_message = "Synthetic requester chat message"
         requester_page.get_by_label("Your message").fill(requester_message)
         requester_page.get_by_role("button", name="Send message").click()
+        expect(requester_page.locator("[data-chat-status]")).to_contain_text(
+            "Message sent."
+        )
         expect(requester_page.get_by_text(requester_message, exact=True)).to_be_visible()
 
         donor_page.goto(f"{live_server.url}{reverse('notifications:list')}")
@@ -369,6 +369,9 @@ def test_requester_and_donor_complete_contact_chat_and_notification_workflow(liv
         donor_reply = "Synthetic donor chat reply"
         donor_page.get_by_label("Your message").fill(donor_reply)
         donor_page.get_by_role("button", name="Send message").click()
+        expect(donor_page.locator("[data-chat-status]")).to_contain_text(
+            "Message sent."
+        )
         expect(donor_page.get_by_text(donor_reply, exact=True)).to_be_visible()
 
         requester_page.get_by_role("button", name="Refresh messages").click()

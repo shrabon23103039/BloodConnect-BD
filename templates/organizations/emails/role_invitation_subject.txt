@@ -1,0 +1,1 @@
+BloodConnect BD — Your {{ category_label }} invitation{% if organization_name %} ({{ organization_name }}){% endif %}

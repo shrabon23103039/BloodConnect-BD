@@ -46,10 +46,10 @@
 .app-user-chip { align-items: center; color: #536168; display: flex; font-size: .8rem; font-weight: 650; gap: .55rem; }
 .app-user-avatar { align-items: center; background: #f6e6e7; border-radius: 50%; color: var(--app-red-dark); display: inline-flex; height: 31px; justify-content: center; width: 31px; }
 .app-main { margin: 0 auto; max-width: 1240px; padding: clamp(1.7rem, 4vw, 3.4rem) clamp(1.25rem, 4vw, 3.1rem) 3rem; }
-.app-footer { align-items: center; color: var(--brand-muted); display: flex; flex-wrap: wrap; font-size: .74rem; gap: .4rem; padding: 0 clamp(1.25rem, 4vw, 3.1rem) 1.25rem; }
-.app-footer-brand { align-items: center; color: var(--brand-ink); display: inline-flex; font-weight: 700; gap: .4rem; text-decoration: none; }
+.app-footer { align-items: center; color: var(--bc-text-secondary, #334155); display: flex; flex-wrap: wrap; font-size: .76rem; gap: .4rem; padding: 0 clamp(1.25rem, 4vw, 3.1rem) 1.25rem; }
+.app-footer-brand { align-items: center; color: var(--bc-navy-900, #0F2342); display: inline-flex; font-weight: 700; gap: .4rem; text-decoration: none; }
 .app-footer-brand img { display: block; height: 18px; object-fit: contain; width: auto; }
-.app-footer span { color: #d2a2a4; padding: 0 .2rem; }
+.app-footer span { color: var(--bc-text-secondary, #334155); padding: 0 .2rem; }
 .app-menu-toggle, .app-mobile-drawer { display: none; }
 .app-menu-glyph { background: currentColor; border-radius: 2px; display: block; height: 2px; position: relative; width: 17px; }
 .app-menu-glyph::before, .app-menu-glyph::after { background: currentColor; border-radius: 2px; content: ""; height: 2px; left: 0; position: absolute; width: 17px; }

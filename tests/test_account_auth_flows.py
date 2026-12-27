@@ -69,14 +69,16 @@ class AccountAuthFlowTests(TestCase):
     def test_register_email_creates_pending_account_without_logging_in(self):
         response = self.post_registration()
 
-        self.assertRedirects(response, reverse("accounts:registration_submitted"))
+        self.assertRedirects(response, reverse("accounts:verify"))
         user = User.objects.get(email="example.account@example.test")
         self.assertEqual(user.account_status, AccountStatus.PENDING)
         self.assertTrue(user.check_password(PASSWORD))
         self.assertNotIn("_auth_user_id", self.client.session)
-        submitted = self.client.get(reverse("accounts:registration_submitted"))
-        self.assertTrue(submitted.context["account_created"])
-        self.assertEqual(submitted.context["identifier_type"], "email")
+        self.assertEqual(
+            self.client.session.get("verification_identifier"),
+            "example.account@example.test",
+        )
+        self.assertTrue(self.client.session.get("verification_code_only"))
 
     @override_settings(ALLOW_MOCK_VERIFICATION=False, DEFAULT_FROM_EMAIL="")
     def test_registration_unavailable_state_uses_public_auth_shell_without_creating_account(self):
@@ -98,7 +100,7 @@ class AccountAuthFlowTests(TestCase):
             phone_e164="+8801700000000",
             display_name="Phone Example",
         )
-        self.assertRedirects(response, reverse("accounts:registration_submitted"))
+        self.assertRedirects(response, reverse("accounts:verify"))
         self.assertTrue(User.objects.filter(phone_e164="+8801700000000").exists())
 
     def test_registration_rejects_missing_and_both_identifiers(self):
@@ -120,7 +122,7 @@ class AccountAuthFlowTests(TestCase):
         response = self.post_registration(
             email="", phone_e164="01700000000", display_name="Local Phone Example"
         )
-        self.assertRedirects(response, reverse("accounts:registration_submitted"))
+        self.assertRedirects(response, reverse("accounts:verify"))
         self.assertTrue(User.objects.filter(phone_e164="+8801700000000").exists())
 
     def test_registration_rejects_duplicate_equivalent_phone_formats(self):
@@ -128,7 +130,7 @@ class AccountAuthFlowTests(TestCase):
         response = self.post_registration(
             email="", phone_e164="01700000000", display_name="Duplicate"
         )
-        self.assertRedirects(response, reverse("accounts:registration_submitted"))
+        self.assertRedirects(response, reverse("accounts:verify"))
         self.assertEqual(User.objects.filter(phone_e164="+8801700000000").count(), 1)
 
     def test_registration_rejects_invalid_bangladesh_local_phone(self):
@@ -213,7 +215,7 @@ class AccountAuthFlowTests(TestCase):
 
         response = self.post_registration()
 
-        self.assertRedirects(response, reverse("accounts:registration_submitted"))
+        self.assertRedirects(response, reverse("accounts:verify"))
         self.assertEqual(User.objects.count(), 1)
 
     @override_settings(ALLOW_MOCK_VERIFICATION=False)

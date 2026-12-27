@@ -1,31 +1,31 @@
 /* One public-site shell shared by the landing, information and auth pages. */
 body.public-site {
-  --bc-primary: var(--brand-crimson);
-  --bc-primary-hover: var(--brand-crimson-hover);
-  --bc-primary-soft: var(--brand-soft);
-  --bc-blush: #FFF7F8;
-  --bc-warm: var(--brand-bg);
-  --bc-ink: var(--brand-ink);
-  --bc-muted: var(--brand-muted);
-  --bc-border: var(--brand-border);
-  --bc-surface: var(--brand-surface);
-  --bc-success: var(--color-success);
-  --bc-warning: var(--color-warning);
-  --bc-danger: var(--color-danger);
-  --bc-focus: var(--brand-focus);
-  --color-primary-700: var(--brand-crimson);
-  --color-primary-600: var(--brand-crimson);
-  --color-primary-100: var(--brand-soft);
-  --color-navy-900: var(--brand-ink);
-  --color-text: var(--brand-ink);
-  --color-muted: var(--brand-muted);
-  --color-surface: var(--brand-surface);
-  --color-page: var(--brand-bg);
-  --color-border: var(--brand-border);
+  --bc-primary: var(--bc-crimson, #C8101E);
+  --bc-primary-hover: var(--bc-crimson-hover, #A20B17);
+  --bc-primary-soft: var(--bc-crimson-soft, #FEF2F2);
+  --bc-blush: var(--bc-bg-page, #F8FAFC);
+  --bc-warm: var(--bc-bg-page, #F8FAFC);
+  --bc-ink: var(--bc-navy-950, #0B192E);
+  --bc-muted: var(--bc-text-secondary, #334155);
+  --bc-border: #E2E8F0;
+  --bc-surface: #FFFFFF;
+  --bc-success: #067647;
+  --bc-warning: #B45309;
+  --bc-danger: #B42318;
+  --bc-focus: var(--brand-focus, #9E1B24);
+  --color-primary-700: var(--bc-crimson, #C8101E);
+  --color-primary-600: var(--bc-crimson, #C8101E);
+  --color-primary-100: var(--bc-crimson-soft, #FEF2F2);
+  --color-navy-900: var(--bc-navy-900, #0F2342);
+  --color-text: var(--bc-text, #0F172A);
+  --color-muted: var(--bc-text-secondary, #334155);
+  --color-surface: #FFFFFF;
+  --color-page: var(--bc-bg-page, #F8FAFC);
+  --color-border: #E2E8F0;
   min-width: 320px;
-  background: var(--brand-bg);
-  color: var(--brand-ink);
-  font-family: var(--font-sans);
+  background: var(--bc-bg-page, #F8FAFC);
+  color: var(--bc-text, #0F172A);
+  font-family: var(--bc-font-sans, var(--font-sans));
 }
 
 body.public-site .site-header {
@@ -46,10 +46,10 @@ body.public-site .site-header .navbar > .container {
   min-height: 72px;
   margin-inline: auto;
   padding: .55rem 1.25rem;
-  border: 1px solid #f3dfe1;
+  border: 1px solid var(--bc-border);
   border-radius: 18px;
   background: rgb(255 255 255 / 97%);
-  box-shadow: 0 7px 24px rgb(59 20 26 / 5%);
+  box-shadow: var(--bc-shadow-sm, 0 2px 8px rgb(15 23 42 / 6%));
 }
 
 body.public-site .brand-mark {
@@ -290,4 +290,54 @@ body.public-site .footer-copyright { margin: 0; white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   body.public-site *, body.public-site *::before, body.public-site *::after { transition-duration: .01ms !important; }
+}
+
+
+/* Phase 4 Healthcare SaaS Landing Enhancements */
+.landing-quick-search {
+  margin-top: 1.5rem;
+  padding: 1rem 1.15rem;
+  border-color: var(--bc-border);
+  box-shadow: var(--bc-shadow-sm);
+}
+
+.landing-quick-search__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.landing-quick-search__field {
+  flex: 1 1 210px;
+}
+
+.landing-quick-search__field label {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--bc-navy-900);
+  margin-bottom: 0.35rem;
+}
+
+.landing-quick-search__submit {
+  flex: 0 0 auto;
+}
+
+.landing-trust-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--bc-text-secondary);
+}
+
+.landing-trust-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
 }

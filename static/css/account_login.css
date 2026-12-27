@@ -12,9 +12,7 @@ body:has(.login-page) {
 .login-page {
   min-height: calc(100vh - 170px);
   padding: clamp(2.2rem, 5vw, 4.25rem) 0;
-  background:
-    radial-gradient(ellipse at 8% 30%, rgb(250 220 223 / 52%), transparent 32rem),
-    linear-gradient(112deg, #fffafa 0%, #fff 47%, #fff7f7 100%);
+  background: var(--bc-bg-page, #F8FAFC);
 }
 
 .login-page__layout {
@@ -43,8 +41,9 @@ body:has(.login-page) {
   margin: 0 0 1rem;
   padding: .45rem .85rem;
   border-radius: 99px;
-  background: #ffe9eb;
-  color: var(--login-red);
+  background: var(--bc-crimson-soft, #FEF2F2);
+  border: 1px solid var(--bc-crimson-border, #FECACA);
+  color: var(--bc-crimson-text, #9E1B24);
   font-size: .9rem;
   font-weight: 680;
 }

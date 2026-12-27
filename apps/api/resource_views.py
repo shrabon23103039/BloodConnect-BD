@@ -50,7 +50,10 @@ from apps.connections.throttling import (
     CONNECTION_CHAT_SEND_WINDOW_SECONDS,
 )
 from apps.donors.models import AvailabilityStatus, DonorProfile
-from apps.donors.search_forms import DONOR_LOCATION_SEARCH_PARAMS, DonorSearchForm
+from apps.donors.search_forms import (
+    DONOR_LOCATION_SEARCH_PARAMS,
+    AdministrativeDonorSearchForm as DonorSearchForm,
+)
 from apps.requests.models import BloodRequest, BloodRequestStatus
 from apps.requests.services import create_blood_request, transition_blood_request, update_blood_request
 

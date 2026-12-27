@@ -65,7 +65,7 @@ def test_global_shell_responsive_visibility_and_sidebar_states(live_server):
             assert collapsed["mainLeft"] >= collapsed["sidebarW"] - 1, collapsed
 
             # Persistence across navigation.
-            page.goto(f"{live_server.url}{reverse('requests:list')}")
+            page.goto(f"{live_server.url}{reverse('connections:outgoing')}")
             assert page.locator("#app-shell.is-sidebar-collapsed").count() == 1
             page.locator("#app-sidebar-toggle").click()
             assert page.locator("#app-shell.is-sidebar-collapsed").count() == 0

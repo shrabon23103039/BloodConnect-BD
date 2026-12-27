@@ -29,6 +29,7 @@
     const confirmButton = find("confirm-location");
     const clearButton = find("clear-location");
     const setCoordinateButton = find("set-coordinate-pin");
+    const placeIdInput = find("place-id");
     const latitudeInput = find("latitude");
     const longitudeInput = find("longitude");
     const confirmedPanel = find("confirmed-location");
@@ -182,9 +183,9 @@
         if (kind === "success") {
           const selectedLabel = (locationInput?.value || confirmedAddress?.textContent || "").trim();
           const detail = selectedLabel
-            ? `${selectedLabel} — Nearby matching is unavailable. Use administrative area filters to search.`
-            : "Nearby matching is unavailable. Use administrative area filters to search.";
-          renderLocationStatus("success", "Location confirmed for preview", detail);
+            ? `${selectedLabel} — choose a radius and click Search donors.`
+            : "Choose a radius and click Search donors.";
+          renderLocationStatus("success", "Location selected", detail);
           return;
         }
         renderLocationStatus("ready", "Map and address search ready", message);
@@ -446,11 +447,14 @@
       if (locationInput) {
         locationInput.value = donorProfileMode
           ? candidate.label || candidate.address
-          : candidate.address;
+          : findDonorMode
+            ? candidate.address || candidate.label
+            : candidate.address;
       }
       if (confirmButton) confirmButton.disabled = false;
-      if (latitudeInput) latitudeInput.value = String(point.lat);
-      if (longitudeInput) longitudeInput.value = String(point.lng);
+      if (placeIdInput) placeIdInput.value = candidate.placeId || "";
+      if (latitudeInput) latitudeInput.value = formatCoordinate(point.lat);
+      if (longitudeInput) longitudeInput.value = formatCoordinate(point.lng);
       if (map && marker) {
         marker.setPosition(point);
         marker.setMap(map);
@@ -458,15 +462,26 @@
         map.setZoom(Math.max(map.getZoom(), 14));
       }
       updateRadiusPreview();
-      setStatus(
-        actionStatus,
-        requestLocationMode && candidate.source === "MAP_PIN"
-          ? "Pin adjusted. The area label is not a verified street address; confirm the selected point."
-          : requestLocationMode
-            ? "Place selected. Review the pin and confirm the request location."
-            : "Location selected. Review the pin, then confirm.",
-        null,
-      );
+      if (findDonorMode) {
+        root.dataset.locationConfirmed = "true";
+        setStatus(
+          actionStatus,
+          candidate.address
+            ? `${candidate.address} — choose a radius and click Search donors.`
+            : "Location selected. Choose a radius and click Search donors.",
+          "success",
+        );
+      } else {
+        setStatus(
+          actionStatus,
+          requestLocationMode && candidate.source === "MAP_PIN"
+            ? "Pin adjusted. The area label is not a verified street address; confirm the selected point."
+            : requestLocationMode
+              ? "Place selected. Review the pin and confirm the request location."
+              : "Location selected. Review the pin, then confirm.",
+          null,
+        );
+      }
       if (!placesOnlyMode && !candidate.address) {
         reverseGeocodeCandidate(point, selectionVersion);
       }
@@ -824,6 +839,7 @@
       selectedHospital = null;
       clearConfirmed(donorProfileMode);
       if (confirmButton) confirmButton.disabled = true;
+      if (placeIdInput) placeIdInput.value = "";
       if (latitudeInput) latitudeInput.value = "";
       if (longitudeInput) longitudeInput.value = "";
       if (findDonorMode) {
@@ -862,7 +878,7 @@
         const prediction = event.placePrediction;
         if (!prediction) throw new Error("No place was selected");
         const place = prediction.toPlace();
-        await place.fetchFields({fields: ["formattedAddress", "location", "displayName"]});
+        await place.fetchFields({fields: ["id", "formattedAddress", "location", "displayName"]});
         const currentVersion = isHospital ? hospitalRequestVersion : placeRequestVersion;
         if (requestVersion !== currentVersion || selectionAtStart !== selectionVersion) return;
         if (!place.location) throw new Error("The selected place has no location");
@@ -878,7 +894,11 @@
           }
           if (useHospitalButton) useHospitalButton.disabled = false;
         } else {
-          setCandidate(point, address);
+          setCandidate(point, address, {
+            placeId: place.id || "",
+            label: place.displayName || address,
+            source: "GOOGLE_PLACE",
+          });
         }
       } catch {
         const currentVersion = isHospital ? hospitalRequestVersion : placeRequestVersion;
@@ -943,68 +963,70 @@
     const initializeGoogleMaps = async () => {
       clearProviderTimeout();
       try {
-        const mapsLibrary = await google.maps.importLibrary("maps");
-        const Map = mapsLibrary.Map;
-        if (!Map) throw new Error("Google Maps library is unavailable");
+        if (mapElement) {
+          const mapsLibrary = await google.maps.importLibrary("maps");
+          const Map = mapsLibrary.Map;
+          if (!Map) throw new Error("Google Maps library is unavailable");
 
-        map = new Map(mapElement, {
-          center: {lat: 23.8103, lng: 90.4125},
-          zoom: 7,
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: true,
-        });
-        if (mapDisclosure) {
-          mapDisclosure.addEventListener("toggle", () => {
-            if (mapDisclosure.open && map && window.google?.maps?.event) {
-              window.google.maps.event.trigger(map, "resize");
-              if (candidate?.point) {
-                map.setCenter(candidate.point);
+          map = new Map(mapElement, {
+            center: {lat: 23.8103, lng: 90.4125},
+            zoom: 7,
+            mapTypeControl: false,
+            streetViewControl: false,
+            fullscreenControl: true,
+          });
+          if (mapDisclosure) {
+            mapDisclosure.addEventListener("toggle", () => {
+              if (mapDisclosure.open && map && window.google?.maps?.event) {
+                window.google.maps.event.trigger(map, "resize");
+                if (candidate?.point) {
+                  map.setCenter(candidate.point);
+                }
               }
+            });
+          }
+          marker = new google.maps.Marker({draggable: true});
+          marker.addListener("dragend", (event) => {
+            const point = asPoint(event.latLng.lat(), event.latLng.lng());
+            if (point) {
+              const pinLabel = requestLocationMode
+                ? candidate?.label || "Map-selected area"
+                : donorProfileMode
+                  ? "Adjusted donation area"
+                  : "";
+              setCandidate(
+                point,
+                pinLabel,
+                placesOnlyMode
+                  ? {label: pinLabel, placeId: "", source: "MAP_PIN"}
+                  : {},
+              );
             }
           });
-        }
-        marker = new google.maps.Marker({draggable: true});
-        marker.addListener("dragend", (event) => {
-          const point = asPoint(event.latLng.lat(), event.latLng.lng());
-          if (point) {
-            const pinLabel = requestLocationMode
-              ? candidate?.label || "Map-selected area"
-              : donorProfileMode
-                ? "Adjusted donation area"
-                : "";
-            setCandidate(
-              point,
-              pinLabel,
-              placesOnlyMode
-                ? {label: pinLabel, placeId: "", source: "MAP_PIN"}
-                : {},
-            );
+          map.addListener("click", (event) => {
+            if (!event.latLng) return;
+            const point = asPoint(event.latLng.lat(), event.latLng.lng());
+            if (point) {
+              const pinLabel = requestLocationMode
+                ? candidate?.label || "Map-selected area"
+                : donorProfileMode
+                  ? candidate ? "Adjusted donation area" : "Map-selected donation area"
+                  : "";
+              setCandidate(
+                point,
+                pinLabel,
+                placesOnlyMode
+                  ? {label: pinLabel, placeId: "", source: "MAP_PIN"}
+                  : {},
+              );
+            }
+          });
+          if (candidate) {
+            marker.setPosition(candidate.point);
+            marker.setMap(map);
+            map.setCenter(candidate.point);
+            map.setZoom(14);
           }
-        });
-        map.addListener("click", (event) => {
-          if (!event.latLng) return;
-          const point = asPoint(event.latLng.lat(), event.latLng.lng());
-          if (point) {
-            const pinLabel = requestLocationMode
-              ? candidate?.label || "Map-selected area"
-              : donorProfileMode
-                ? candidate ? "Adjusted donation area" : "Map-selected donation area"
-                : "";
-            setCandidate(
-              point,
-              pinLabel,
-              placesOnlyMode
-                ? {label: pinLabel, placeId: "", source: "MAP_PIN"}
-                : {},
-            );
-          }
-        });
-        if (candidate) {
-          marker.setPosition(candidate.point);
-          marker.setMap(map);
-          map.setCenter(candidate.point);
-          map.setZoom(14);
         }
         if (!placesOnlyMode) {
           try {
@@ -1107,7 +1129,7 @@
           requestLocationMode
             ? "Google Maps is not configured. Set GOOGLE_MAPS_BROWSER_API_KEY to enable request-area search and map selection."
             : root.dataset.locationPickerMode === "find-donor"
-              ? "Map and address lookup are unavailable. Configure GOOGLE_MAPS_BROWSER_API_KEY for the development server. Browser location and administrative search remain available."
+              ? "Google location search is unavailable right now. You can still search all available donors by blood group."
               : donorProfileMode
                 ? "Map search is unavailable right now. You can continue without selecting a donation area."
                 : "Google Maps is not configured. Set GOOGLE_MAPS_BROWSER_API_KEY to enable the map and Places search. Browser GPS may still be available.",
@@ -1176,6 +1198,11 @@
     if (confirmButton) confirmButton.addEventListener("click", confirmCandidate);
     if (locationInput) {
       locationInput.addEventListener("input", () => {
+        if (findDonorMode) {
+          if (placeIdInput) placeIdInput.value = "";
+          if (latitudeInput) latitudeInput.value = "";
+          if (longitudeInput) longitudeInput.value = "";
+        }
         if (candidate) {
           selectionVersion += 1;
           candidate = null;

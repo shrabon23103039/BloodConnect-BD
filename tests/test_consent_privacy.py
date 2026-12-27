@@ -33,7 +33,7 @@ class ConsentRegistrationTests(TestCase):
             },
         )
 
-        self.assertRedirects(response, reverse("accounts:registration_submitted"))
+        self.assertRedirects(response, reverse("accounts:verify"))
         records = {record.consent_type: record for record in ConsentRecord.objects.all()}
         self.assertEqual(records[ConsentType.TERMS_ACCEPTED].policy_version, "terms-v9")
         self.assertEqual(records[ConsentType.PRIVACY_ACKNOWLEDGED].policy_version, "privacy-v4")

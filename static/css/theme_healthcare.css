@@ -1,0 +1,90 @@
+/* BloodConnectBD — Healthcare SaaS Authenticated Shell Theme */
+.app-shell,
+.app-shell.app-shell--redesigned-workspace {
+  background: var(--bc-bg-page);
+  color: var(--bc-text);
+}
+
+.app-shell .app-sidebar,
+.app-shell:has(.dashboard-page) .app-sidebar,
+.app-shell--redesigned-workspace .app-sidebar {
+  background: linear-gradient(180deg, var(--bc-navy-900) 0%, var(--bc-navy-950) 100%);
+  border-right: 1px solid rgb(255 255 255 / 8%);
+  color: #E2E8F0;
+}
+
+.app-shell:has(.dashboard-page) .app-sidebar::before,
+.app-shell:has(.dashboard-page) .app-sidebar::after {
+  display: none;
+}
+
+.app-shell .app-brand,
+.app-shell:has(.dashboard-page) .app-brand {
+  color: #FFFFFF;
+}
+
+.app-shell .app-brand small,
+.app-shell:has(.dashboard-page) .app-brand small {
+  color: #FCA5A5;
+}
+
+.app-shell .app-brand-mark {
+  background: #FFFFFF;
+  border-color: rgb(255 255 255 / 15%);
+}
+
+.app-shell .app-nav-label {
+  color: #94A3B8;
+}
+
+.app-shell .app-nav-link {
+  color: #CBD5E1;
+}
+
+.app-shell .app-nav-link:hover {
+  background: rgb(255 255 255 / 8%);
+  color: #FFFFFF;
+}
+
+.app-shell .app-nav-link.is-active {
+  background: var(--bc-crimson);
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgb(200 16 30 / 28%);
+}
+
+.app-shell .app-nav-link.is-active .app-nav-icon {
+  color: #FFFFFF;
+}
+
+.app-shell .app-signout:hover {
+  background: rgb(200 16 30 / 18%);
+  color: #FECACA;
+}
+
+.app-shell .app-sidebar-note,
+.app-shell:has(.dashboard-page) .app-sidebar-note {
+  border-top-color: rgb(255 255 255 / 10%);
+  color: #94A3B8;
+}
+
+.app-shell .app-topbar {
+  background: #FFFFFF;
+  border-bottom: 1px solid var(--bc-border);
+  position: sticky;
+  top: 0;
+  z-index: var(--bc-z-topbar);
+}
+
+.app-shell .app-mobile-drawer,
+.app-shell:has(.dashboard-page) .app-mobile-drawer {
+  background: var(--bc-navy-900);
+  color: #FFFFFF;
+}
+
+.app-mobile-drawer .offcanvas-header {
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+}
+
+.app-mobile-drawer .btn-close {
+  filter: invert(1) grayscale(100%) brightness(200%);
+}

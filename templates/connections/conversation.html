@@ -43,6 +43,7 @@
             <span>Contact methods</span>
           </a>
         {% endif %}
+        <a class="btn btn-outline-brand connection-chat__action-btn" href="{% url 'moderation:submit_report' connection.pk %}">Report</a>
         <button class="btn btn-outline-brand connection-chat__refresh connection-chat__action-btn"
                 type="button" data-chat-refresh title="Refresh messages" aria-label="Refresh messages">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>

@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Volunteer Queue · BloodConnect BD{% endblock %}
+{% block content %}
+<section class="bc-fade-in">
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Volunteer operations</p>
+      <h1 class="bc-page-title">Assigned Moderation Queue</h1>
+      <p class="bc-page-subtitle">Review user reports assigned to you and escalate cases requiring moderator action.</p>
+    </div>
+    <span class="bc-badge bc-badge--teal">Volunteer Triage Scope</span>
+  </div>
+
+  {% if messages %}{% for message in messages %}<div class="alert alert-info" role="status">{{ message }}</div>{% endfor %}{% endif %}
+
+  <div class="bc-card bc-card--compact mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <p class="small text-secondary mb-0">
+        <strong>Permission boundary:</strong> Volunteers triage assigned reports and escalate notes to Moderators. Only Moderators and Super Admins can resolve, dismiss, or suspend accounts.
+      </p>
+      <span class="bc-badge bc-badge--navy">{{ reports|length }} assigned</span>
+    </div>
+  </div>
+
+  {% if reports %}
+  <div class="d-grid gap-3">
+    {% for report in reports %}
+    <article class="bc-card bc-card--interactive">
+      <div class="d-flex flex-wrap align-items-start justify-content-between gap-3">
+        <div class="flex-grow-1" style="min-width: 220px;">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <h2 class="h6 mb-0 fw-bold">{{ report.get_reason_display }}</h2>
+            {% if report.status == 'OPEN' or report.status == 'UNDER_REVIEW' %}
+              <span class="bc-status-pill bc-status-pill--pending">{{ report.get_status_display }}</span>
+            {% elif report.status == 'RESOLVED' %}
+              <span class="bc-status-pill bc-status-pill--verified">{{ report.get_status_display }}</span>
+            {% else %}
+              <span class="bc-status-pill bc-status-pill--neutral">{{ report.get_status_display }}</span>
+            {% endif %}
+            {% if report.escalated_at or report.escalation_note %}
+              <span class="bc-badge bc-badge--danger">Escalated</span>
+            {% endif %}
+            {% if report.reason == 'SAFETY_CONCERN' or report.reason == 'HARASSMENT' %}
+              <span class="bc-badge bc-badge--crimson">High priority</span>
+            {% endif %}
+          </div>
+          <p class="small text-secondary mb-2">{{ report.description|truncatechars:140 }}</p>
+          <p class="small text-muted mb-0">Submitted {{ report.created_at|date:"M j, Y · H:i" }}</p>
+        </div>
+        <div class="d-flex align-items-center">
+          <a class="bc-btn bc-btn--navy" href="{% url 'moderation:volunteer_detail' report.pk %}">Review &amp; triage</a>
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="bc-empty-state">
+    <h3>No reports currently assigned to you</h3>
+    <p>When a moderator or administrator assigns a user report to your triage queue, it will appear here.</p>
+    <div class="text-start mx-auto mt-3" style="max-width: 520px;">
+      <p class="small fw-semibold mb-2 text-secondary">Volunteer moderation responsibilities:</p>
+      <ul class="small text-muted mb-0 ps-3">
+        <li>Review assigned report details and verify context objectively.</li>
+        <li>Add a clear triage note and <strong>Escalate to Moderator</strong> when action is needed.</li>
+        <li>Account suspension, report resolution, and platform analytics remain restricted to Moderators and Super Admins.</li>
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -45,16 +45,7 @@ def test_phone_signup_verification_signin_and_signout(live_server):
         page.locator("input[name='accept_terms']").check()
         page.locator("input[name='accept_privacy']").check()
         page.get_by_role("button", name="Create account").click()
-        assert page.url.endswith(reverse("accounts:registration_submitted"))
-        assert page.get_by_role(
-            "heading", name="Account created — verification required"
-        ).is_visible()
-
-        page.get_by_role("link", name="Continue to verification").click()
-        assert page.url.endswith(reverse("accounts:verification_start"))
-        page.locator("input[name='identifier']").fill(PHONE)
-        page.get_by_role("button", name="Send or resend code").click()
-        assert page.url.endswith(reverse("accounts:verify"))
+        assert page.wait_for_url(f"**{reverse('accounts:verify')}") is None
         assert page.locator("input[name='identifier']").input_value() == "+8801700000855"
         code = mock_verification_provider.messages[-1].code
         page.locator("input[name='code']").evaluate(

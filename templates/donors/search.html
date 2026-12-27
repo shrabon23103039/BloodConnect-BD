@@ -2,26 +2,35 @@
 {% load static %}
 {% block title %}Find blood donors · BloodConnect BD{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/location_picker.css' %}">
 <link rel="stylesheet" href="{% static 'css/donor_search.css' %}">
+<style>
+  .donor-search__workspace-grid--simplified { grid-template-columns: 1fr; }
+  .donor-search__stats-grid--simplified { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 767.98px) {
+    .donor-search__stats-grid--simplified { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+    .donor-search__stats-grid--simplified .donor-search__stat-card--blue { grid-column: 1 / -1; }
+  }
+  .donor-search__tips summary { cursor: pointer; list-style: none; }
+  .donor-search__tips summary::-webkit-details-marker { display: none; }
+  .donor-search__result-actions .btn { white-space: nowrap; }
+</style>
 {% endblock %}
 {% block content %}
-<div class="donor-search-page">
+<div class="donor-search-page bc-fade-in">
   <div class="container donor-search__container">
     <form id="donor-search-form"
           method="get"
           class="donor-search__dashboard"
           aria-label="Find blood donors"
-          data-location-options-url="{% url 'locations:child_options' 'DISTRICT' %}"
           data-donor-search-form
           data-location-picker
           data-location-picker-mode="find-donor"
-          data-google-maps-api-key="{{ google_maps_browser_api_key }}">
+          {% if google_maps_browser_api_key %}data-google-maps-api-key="{{ google_maps_browser_api_key }}"{% endif %}>
       <header class="donor-search__hero">
         <div class="donor-search__hero-copy">
           <p class="donor-search__eyebrow"><span>Donor search</span></p>
           <h1>Find Donors</h1>
-          <p>Search for potential blood donors by blood group and supported administrative areas.</p>
+          <p>Search for potential blood donors by blood group and location.</p>
           <ul class="donor-search__hero-features" aria-label="Search safeguards">
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6.5v5.5c0 4.6 3.4 8.2 8 9.5 4.6-1.3 8-4.9 8-9.5V6.5L12 3z"/><path d="m9 12 2 2 4-4"/></svg>
@@ -47,30 +56,17 @@
             <path fill="url(#finder-glow)" opacity=".55" d="M0 0h560v150H0z"/>
             <path fill="#efaead" opacity=".45" d="M0 124c57-5 89-31 137-28 43 2 58 26 101 22 42-4 60-47 107-44 42 3 58 35 103 26 39-8 65-42 112-40v90H0z"/>
             <path fill="#fff1ef" d="M0 139c63-11 103-35 154-30 39 4 57 23 94 18 42-5 63-38 103-35 47 4 59 28 102 20 48-8 65-35 107-35v73H0z"/>
-            <g fill="#d99091" opacity=".5">
-              <path d="M22 133h7v-25h4v25h8V94h4v39h9V111h4v22h7v9H22z"/>
-              <path d="M477 130h8V98h4v32h8V81h4v49h8v-25h4v25h9V91h4v39h8v10h-57z"/>
-            </g>
-            <path d="M179 136V68m-19 68 19-83 19 83m-32-43h26m-31 25h36" fill="none" stroke="#d68487" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
-            <path d="M299 136V49m-14 87 14-65 14 65m-23-37h18m-23 23h28" fill="none" stroke="#d68487" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"/>
             <g transform="translate(356 10)">
               <path d="M42 20V12a10 10 0 0 1 20 0v8" fill="none" stroke="#650D18" stroke-linecap="round" stroke-width="6"/>
               <path d="M21 25h62a11 11 0 0 1 11 11v78a12 12 0 0 1-12 12H22a12 12 0 0 1-12-12V37a12 12 0 0 1 11-12z" fill="#fff8f7" stroke="url(#finder-bag)" stroke-width="7"/>
               <rect x="22" y="40" width="60" height="55" rx="6" fill="#fff0ef" stroke="#e7a2a3" stroke-width="2"/>
               <path d="M52 51c-6 10-12 17-12 25a12 12 0 0 0 24 0c0-8-6-15-12-25z" fill="url(#finder-bag)"/>
-              <path d="M40 131v8m24-8v8" stroke="#650D18" stroke-linecap="round" stroke-width="5"/>
-              <path d="M33 140h38" stroke="#C8101E" stroke-linecap="round" stroke-width="4"/>
             </g>
-            <g transform="translate(338 76)">
-              <circle cx="23" cy="23" r="21" fill="#fff" stroke="#e9a2a3" stroke-width="3"/>
-              <path d="M23 11v24m-12-12h24" stroke="#C8101E" stroke-linecap="round" stroke-width="5"/>
-            </g>
-            <path d="M453 20c25 15 50 13 84-8-17 26-40 37-77 29m-12-6c19 0 36-8 50-25" fill="none" stroke="#e49598" stroke-linecap="round" stroke-width="4"/>
           </svg>
         </div>
       </header>
 
-      <div class="donor-search__workspace-grid">
+      <div class="donor-search__workspace-grid donor-search__workspace-grid--simplified">
         <section class="donor-search__search-card card" aria-label="Search filters">
           <div class="donor-search__panel-header">
             <div class="donor-search__panel-title">
@@ -108,97 +104,54 @@
               </div>
             </fieldset>
 
-            <section class="donor-search__control-group donor-search__location-group" aria-labelledby="donor-location-search-label">
-              <h3><span class="donor-search__control-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
-              </span><label id="donor-location-search-label" for="donor-location-input">Location <span class="donor-search__label-hint">(address or area)</span></label></h3>
-              <div class="donor-search__address-row">
-                <div class="donor-search__address-field">
-                  <input id="donor-location-input"
-                         class="form-control"
-                         type="search"
-                         placeholder="Search address or area"
-                         autocomplete="off"
-                         role="combobox"
-                         aria-autocomplete="list"
-                         aria-expanded="false"
-                         aria-controls="donor-location-suggestions"
-                         aria-describedby="donor-location-help"
-                         data-role="location-input">
-                  <ul id="donor-location-suggestions"
-                      class="location-picker__suggestions"
-                      role="listbox"
-                      aria-label="Address suggestions"
-                      data-role="place-suggestions"
-                      hidden></ul>
-                </div>
-                <button class="btn btn-outline-brand donor-search__gps-btn" type="button" data-role="use-my-location" title="Use my current location" aria-label="Use my location">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3m10 7h-3M12 22v-3M2 12h3"/><circle cx="12" cy="12" r="7.5"/></svg>
-                </button>
-              </div>
-              <div class="donor-search__location-actions">
-                <button class="btn btn-outline-brand btn-sm donor-search__address-submit" type="button" data-role="search-address">Search address</button>
-                <button class="btn btn-outline-brand btn-sm donor-search__confirm" type="button" data-role="confirm-location" disabled>Confirm location</button>
-                <button class="btn btn-outline-secondary btn-sm" type="button" data-role="clear-location">Reset location</button>
-              </div>
-              <div class="donor-search__location-status"
-                   role="status"
-                   aria-live="polite"
-                   data-role="location-status"
-                   data-status-state="{% if google_maps_browser_api_key %}loading{% else %}error{% endif %}">
-                <span class="donor-search__location-status-icon" data-role="location-status-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+            <div class="donor-search__control-group donor-search__location-slot">
+              <label class="donor-search__control-label" for="{{ form.location_label.id_for_label }}">
+                <span class="donor-search__control-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
                 </span>
-                <div class="donor-search__location-status-body">
-                  <strong class="donor-search__location-status-title" data-role="location-status-title">
-                    {% if google_maps_browser_api_key %}Loading map and address search…{% else %}Map unavailable{% endif %}
-                  </strong>
-                  <p id="donor-location-help" class="donor-search__location-status-text" data-role="location-status-text">
-                    {% if google_maps_browser_api_key %}Preparing address suggestions.{% else %}Configure Google Maps or use administrative filters below.{% endif %}
-                  </p>
-                </div>
+                Location (Google Places)
+              </label>
+              <div class="donor-search__location-input-wrap">
+                {{ form.location_label }}
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-role="clear-location">Clear</button>
               </div>
-            </section>
+              <div class="donor-search__suggestions" data-role="place-suggestions" role="listbox" aria-label="Location suggestions" hidden></div>
+              {{ form.place_id }}
+              {{ form.latitude }}
+              {{ form.longitude }}
+              {{ form.radius_km }}
 
-            <fieldset class="donor-search__control-group donor-search__radius">
-              <legend><span class="donor-search__control-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m10 7h-3M12 22v-3M2 12h3"/></svg>
-              </span>Radius preview</legend>
-              <div class="donor-search__radius-options" role="group" aria-label="Radius preview in kilometers">
-                <button class="donor-search__radius-choice" type="button" data-radius="5" aria-pressed="false">5 km</button>
-                <button class="donor-search__radius-choice" type="button" data-radius="10" aria-pressed="false">10 km</button>
-                <button class="donor-search__radius-choice" type="button" data-radius="20" aria-pressed="false">20 km</button>
-                <button class="donor-search__radius-choice" type="button" data-radius="50" aria-pressed="false">50 km</button>
-              </div>
-              <p class="donor-search__help">Visual preview only. Nearby matching is unavailable, and this selection is not submitted.</p>
-            </fieldset>
-
-            <div class="donor-search__control-group donor-search__filters-slot">
-              <details class="donor-search__advanced" {% if invalid_filters %}open{% endif %}>
-                <summary>
-                  <span class="donor-search__more-filters-label">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7v5l-4 2v-7z"/></svg>
-                    More filters
-                  </span>
-                  <span class="donor-search__advanced-hint">Area &amp; availability</span>
-                </summary>
-                <div class="donor-search__advanced-body">
-                  <div class="donor-search__filters">
-                    {% for field in form %}
-                      {% if field.name != "blood_group" and not field.is_hidden %}
-                        <div class="donor-search__filter">
-                          {{ field.label_tag }}{{ field }}
-                          {% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
-                        </div>
-                      {% endif %}
-                    {% endfor %}
-                  </div>
-                  {% if not form.fields.division.queryset.exists %}
-                    <p class="alert alert-info mt-3 mb-0" role="status">Administrative area filters are not currently available. Location selection is preview-only and does not search for nearby donors.</p>
+              <div class="donor-search__radius-row mt-2" role="group" aria-label="Search radius">
+                <span class="donor-search__radius-label">Radius:</span>
+                {% for value, label in form.radius_km.field.choices %}
+                  {% if value %}
+                  <button type="button"
+                          class="btn btn-sm btn-outline-secondary donor-search__radius-btn"
+                          data-radius="{{ value }}"
+                          aria-pressed="{% if form.radius_km.value == value %}true{% else %}false{% endif %}">
+                    {{ label }}
+                  </button>
                   {% endif %}
-                  {% if form.non_field_errors %}<div class="alert alert-danger mt-3" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                {% endfor %}
+              </div>
+
+              <div class="donor-search__location-status mt-2"
+                   data-role="location-status"
+                   data-status-state="{% if has_location_filter %}success{% elif not google_maps_browser_api_key %}error{% else %}loading{% endif %}"
+                   role="status"
+                   aria-live="polite">
+                <span class="donor-search__location-status-icon" data-role="location-status-icon" aria-hidden="true"></span>
+                <div>
+                  <strong class="d-block" data-role="location-status-title">
+                    {% if has_location_filter %}Location selected{% elif not google_maps_browser_api_key %}Google location search unavailable{% else %}Loading location search…{% endif %}
+                  </strong>
+                  <span class="small text-muted" data-role="location-status-text">
+                    {% if has_location_filter %}{{ search_location_label }} ({{ selected_radius }} km){% elif not google_maps_browser_api_key %}You can still search all available donors by blood group.{% else %}Search a hospital, landmark, neighbourhood, or address.{% endif %}
+                  </span>
                 </div>
-              </details>
+              </div>
+
+              {% if form.non_field_errors %}<div class="alert alert-danger mt-2 mb-0" role="alert">{{ form.non_field_errors }}</div>{% endif %}
             </div>
           </div>
 
@@ -209,47 +162,19 @@
             </button>
           </div>
 
-          <p class="donor-search__limitations">Search uses blood group and supported administrative filters. Nearby matching is unavailable; requester coordinates and radius are not submitted.</p>
+          <p class="donor-search__limitations">Search uses Google Places and your selected radius to match donors who have consented to discovery and stored an approximate donation area. Exact coordinates and private addresses are never shown.</p>
         </section>
-
-        <aside class="donor-search__map-column card" aria-label="Search location map preview" data-results-panel="map">
-          <div class="donor-search__map-header">
-            <div class="donor-search__panel-title">
-              <span class="donor-search__control-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
-              </span>
-              <h2>Location preview</h2>
-            </div>
-            <div class="donor-search__view-toggle" role="group" aria-label="Choose donor results view">
-              <button type="button" class="is-active" aria-pressed="true" data-results-view="map">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15"/></svg>
-                Map view
-              </button>
-              <button type="button" aria-pressed="false" data-results-view="list">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
-                List view
-              </button>
-            </div>
-          </div>
-          <div class="location-picker__map donor-search__map"
-               role="region"
-               aria-label="Interactive search location map"
-               data-role="map">
-            <p class="location-picker__map-fallback" data-role="map-fallback">Map unavailable. Address search and administrative filters remain available.</p>
-          </div>
-          <p class="donor-search__map-privacy">Donor locations are not plotted. No donor markers or distances are available; the radius is only a visual preview and does not change results.</p>
-        </aside>
       </div>
 
-      <section class="donor-search__stats-grid" aria-label="Search summary">
+      <section class="donor-search__stats-grid donor-search__stats-grid--simplified" aria-label="Search summary">
         <article class="donor-search__stat-card donor-search__stat-card--pink">
           <span class="donor-search__stat-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.4-4 2.7-6 6.5-6 3.8 0 6.1 2 6.5 6"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14c2.4.2 4.3 1.7 4.7 4.5"/></svg>
           </span>
           <div>
             <p class="donor-search__stat-value">{% if not invalid_filters %}{{ page_obj.paginator.count }}{% else %}—{% endif %}</p>
-            <p class="donor-search__stat-label">Potential Donors</p>
-            <p class="donor-search__stat-sub">Matching your search</p>
+            <p class="donor-search__stat-label">Matching Donors</p>
+            <p class="donor-search__stat-sub">Matching your filters</p>
           </div>
         </article>
         <article class="donor-search__stat-card donor-search__stat-card--green">
@@ -258,7 +183,7 @@
           </span>
           <div>
             <p class="donor-search__stat-value">{% if not invalid_filters %}{{ page_obj.paginator.count }}{% else %}—{% endif %}</p>
-            <p class="donor-search__stat-label">Available Now</p>
+            <p class="donor-search__stat-label">Available Donors</p>
             <p class="donor-search__stat-sub">Visible &amp; available</p>
           </div>
         </article>
@@ -268,24 +193,12 @@
           </span>
           <div>
             <p class="donor-search__stat-value">
-              {% if form.is_bound and form.cleaned_data.district %}{{ form.cleaned_data.district.name_en }}
-              {% elif form.is_bound and form.cleaned_data.division %}{{ form.cleaned_data.division.name_en }}
-              {% else %}—{% endif %}
+              {% if has_location_filter %}{{ search_location_label }} ({{ selected_radius }} km){% else %}All areas{% endif %}
             </p>
             <p class="donor-search__stat-label">Search Area</p>
             <p class="donor-search__stat-sub">
-              {% if form.is_bound and form.cleaned_data.district or form.is_bound and form.cleaned_data.division %}Active filter{% else %}Not selected yet{% endif %}
+              {% if has_location_filter %}Active radius filter{% else %}Filter by location above{% endif %}
             </p>
-          </div>
-        </article>
-        <article class="donor-search__stat-card donor-search__stat-card--purple">
-          <span class="donor-search__stat-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3m10 7h-3M12 22v-3M2 12h3"/></svg>
-          </span>
-          <div>
-            <p class="donor-search__stat-value">Preview only</p>
-            <p class="donor-search__stat-label">Search Radius</p>
-            <p class="donor-search__stat-sub">Does not affect results</p>
           </div>
         </article>
       </section>
@@ -326,7 +239,7 @@
                       <h3>{{ profile.public_alias|default:"Blood donor" }}</h3>
                       <p class="donor-search__result-area">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
-                        <span>{% if profile.ward %}Ward {{ profile.ward.name_en }}{% if profile.city_zone %}, {{ profile.city_zone.name_en }}{% endif %}, {{ profile.city_corporation.name_en }}{% elif profile.city_corporation %}{{ profile.city_corporation.name_en }}{% elif profile.upazila %}{% if profile.union %}{{ profile.union.name_en }}, {% endif %}{{ profile.upazila.name_en }}{% endif %}{% if profile.district %}{% if profile.ward or profile.city_corporation or profile.upazila %}, {% endif %}{{ profile.district.name_en }}{% else %}Administrative area unavailable{% endif %}</span>
+                        <span>{{ profile.district.name_en|default:"Area shared on acceptance" }}</span>
                       </p>
                       <span class="donor-search__availability"><span aria-hidden="true"></span>{{ profile.get_availability_status_display }}</span>
                     </div>
@@ -334,7 +247,7 @@
                       {% if user.is_authenticated %}
                         <a class="btn btn-brand" href="{% url 'connections:create' %}?donor={{ profile.pk }}">Request contact</a>
                       {% else %}
-                        <a class="btn btn-brand" href="{% url 'accounts:login' %}">Sign in</a>
+                        <a class="btn btn-brand" href="{% url 'accounts:login' %}?next={% url 'connections:create' %}%3Fdonor%3D{{ profile.pk }}">Sign in to request</a>
                       {% endif %}
                     </div>
                   </div>
@@ -352,14 +265,10 @@
             {% endif %}
           {% else %}
             <div class="donor-search__empty" role="status">
-              <span class="donor-search__empty-illustration" aria-hidden="true">
-                <svg viewBox="0 0 80 56"><circle cx="22" cy="24" r="9" fill="#FDECEE"/><path d="M8 46c1-8 7-13 14-13s13 5 14 13" fill="#FDECEE"/><circle cx="58" cy="24" r="9" fill="#FDECEE"/><path d="M44 46c1-8 7-13 14-13s13 5 14 13" fill="#FDECEE"/><circle cx="40" cy="20" r="10" fill="#FAD2D6"/><path d="M24 48c1.2-9 7.8-14 16-14s14.8 5 16 14" fill="#FAD2D6"/><path d="M40 4c-3.5 5.5-7 9-7 13a7 7 0 0 0 14 0c0-4-3.5-7.5-7-13z" fill="#C8101E"/></svg>
-              </span>
               <h3>No donors found</h3>
-              <p>Try a broader blood group or a supported administrative area. Nearby matching is not available. Only profiles meeting current availability and consent rules appear here.</p>
+              <p>Try a broader blood group, a different location, or a wider search radius. Only profiles meeting current availability and consent rules appear here.</p>
               <div class="donor-search__empty-suggestions">
-                <span class="donor-search__empty-chip">Use a wider area</span>
-                <span class="donor-search__empty-chip">Try an administrative filter</span>
+                <span class="donor-search__empty-chip">Use a wider radius</span>
                 <span class="donor-search__empty-chip">Try another blood group</span>
                 <a class="btn btn-outline-brand donor-search__empty-action" href="{% url 'donors:search' %}">Clear search</a>
               </div>
@@ -367,21 +276,19 @@
           {% endif %}
         </section>
 
-        <aside class="donor-search__tips card" aria-labelledby="quick-tips-title">
-          <div class="donor-search__tips-header">
+        <details class="donor-search__tips card">
+          <summary class="donor-search__tips-header">
             <span class="donor-search__tips-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.3 1 2.3h6c0-1 .3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
             </span>
-            <h2 id="quick-tips-title">Quick Tips for Better Results</h2>
-          </div>
-          <ul class="donor-search__tips-list">
-            <li><span aria-hidden="true">✓</span><span>Try searching nearby areas (e.g., Dhanmondi, Uttara).</span></li>
-            <li><span aria-hidden="true">✓</span><span>Use an available administrative area filter.</span></li>
-            <li><span aria-hidden="true">✓</span><span>Search another blood group only if advised by a clinician.</span></li>
-            <li><span aria-hidden="true">✓</span><span>Contact donors only after checking their availability.</span></li>
+            <h2 id="quick-tips-title" class="h6 mb-0">Quick Tips for Better Results</h2>
+          </summary>
+          <ul class="donor-search__tips-list mt-3">
+            <li><span aria-hidden="true">✓</span><span>Search by a hospital, landmark, neighbourhood, or street address and select a suggestion.</span></li>
+            <li><span aria-hidden="true">✓</span><span>Contact donors only after checking their availability status.</span></li>
+            <li><span aria-hidden="true">✓</span><span>Donor search does not establish medical suitability or compatibility.</span></li>
           </ul>
-          <p class="donor-search__tips-note">Donor search does not establish medical suitability or compatibility.</p>
-        </aside>
+        </details>
       </section>
     </form>
   </div>

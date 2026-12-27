@@ -1,22 +1,63 @@
 {% extends "base.html" %}
 {% block title %}Request contact · BloodConnect BD{% endblock %}
 {% block content %}
-<section class="section"><div class="container reading-width">
+<section class="section bc-fade-in"><div class="container reading-width">
   {% include "requests/_workspace_tabs.html" %}
-  <p class="eyebrow">Contact request</p>
-  <h1>Ask a potential donor to connect</h1>
-  <p>The donor chooses whether to accept. If they accept, you will be able to reach them via internal chat and their verified phone number.</p>
-  {% if not form.fields.blood_request.queryset.exists %}
-    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" role="status">
-      <span>You need an open, non-expired blood request before sending a contact request.</span>
-      <a class="btn btn-sm btn-outline-brand" href="{% url 'requests:create' %}">Create a blood request</a>
+  <div class="bc-page-header">
+    <div>
+      <p class="bc-page-eyebrow">Direct contact request</p>
+      <h1 class="bc-page-title">Ask a potential donor to connect</h1>
+      <p class="bc-page-subtitle">The donor chooses whether to accept. Private chat and any consented contact channels open only after acceptance.</p>
     </div>
-  {% endif %}
-  <form method="post" class="card card-body">
+  </div>
+
+  <form method="post" class="bc-card">
     {% csrf_token %}
     {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
-    {% for field in form %}<div class="mb-3">{{ field.label_tag }}{{ field }}{% for error in field.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}</div>{% endfor %}
-    <div class="d-flex gap-2"><button class="btn btn-brand" type="submit">Send contact request</button><a class="btn btn-outline-brand" href="{% url 'donors:search' %}">Cancel</a></div>
+
+    <div class="row g-3">
+      <div class="col-12">
+        {{ form.donor_profile.label_tag }}
+        {{ form.donor_profile }}
+        {% for error in form.donor_profile.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+
+      <div class="col-md-4">
+        {{ form.blood_group.label_tag }}
+        {{ form.blood_group }}
+        {% for error in form.blood_group.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        {{ form.units_requested.label_tag }}
+        {{ form.units_requested }}
+        {% for error in form.units_requested.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        {{ form.urgency.label_tag }}
+        {{ form.urgency }}
+        {% for error in form.urgency.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="col-md-6">
+        {{ form.required_at.label_tag }}
+        {{ form.required_at }}
+        {% for error in form.required_at.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="col-md-6">
+        {{ form.facility_name.label_tag }}
+        {{ form.facility_name }}
+        {% for error in form.facility_name.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+      <div class="col-12">
+        {{ form.message.label_tag }}
+        {{ form.message }}
+        {% for error in form.message.errors %}<div class="invalid-feedback d-block">{{ error }}</div>{% endfor %}
+      </div>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 mt-4">
+      <button class="bc-btn bc-btn--primary" type="submit">Send contact request</button>
+      <a class="bc-btn bc-btn--outline" href="{% url 'donors:search' %}">Cancel</a>
+    </div>
   </form>
 </div></section>
 {% endblock %}
