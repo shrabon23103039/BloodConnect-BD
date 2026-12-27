@@ -385,3 +385,22 @@ class WebSocketChatTests(TransactionTestCase):
         )
         self.assertEqual(post_resp.status_code, 201)
         self.assertEqual(Message.objects.filter(body="HTTP fallback message").count(), 1)
+
+    def test_channel_layer_error_closes_gracefully_without_handshake_crash(self):
+        from unittest.mock import AsyncMock, patch
+        from channels.testing import WebsocketCommunicator
+        from asgiref.sync import async_to_sync
+
+        async def _run():
+            comm = WebsocketCommunicator(_ws_app(), self.ws_path)
+            comm.scope["user"] = self.requester
+            with patch(
+                "channels.layers.InMemoryChannelLayer.group_add",
+                new=AsyncMock(side_effect=OSError("Simulated Redis DB error")),
+            ):
+                connected, close_code = await comm.connect()
+                self.assertFalse(connected)
+                self.assertEqual(close_code, 4503)
+
+        async_to_sync(_run)()
+

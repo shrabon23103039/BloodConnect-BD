@@ -133,13 +133,27 @@ class ConnectionChatConsumer(AsyncJsonWebsocketConsumer):
         self.connection_id = str(connection_id)
         self.user_id = user.pk
         self.group_name = chat_group_name(self.connection_id)
-        await self.channel_layer.group_add(self.group_name, self.channel_name)
+        try:
+            await self.channel_layer.group_add(self.group_name, self.channel_name)
+        except _CACHE_ERRORS as error:
+            logger.warning(
+                "WebSocket channel layer unavailable during connect",
+                extra={
+                    "event": "websocket_channel_layer_unavailable",
+                    "error_type": type(error).__name__,
+                },
+            )
+            await self.close(code=4503)
+            return
         await self.accept()
 
     async def disconnect(self, close_code: int) -> None:
         group_name = getattr(self, "group_name", None)
         if group_name and self.channel_layer is not None:
-            await self.channel_layer.group_discard(group_name, self.channel_name)
+            try:
+                await self.channel_layer.group_discard(group_name, self.channel_name)
+            except _CACHE_ERRORS:
+                pass
 
     async def receive_json(self, content, **kwargs) -> None:
         user = self.scope.get("user")
