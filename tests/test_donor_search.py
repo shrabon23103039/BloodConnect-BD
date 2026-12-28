@@ -394,14 +394,24 @@ class GeographicDonorSearchTests(TestCase):
         self.division = DonorSearchTests.location("Dhaka", LocationLevel.DIVISION)
         self.district = DonorSearchTests.location("Dhaka", LocationLevel.DISTRICT, self.division)
 
-    def _make_geo_donor(self, index, *, lat, lon, blood_group=BloodGroup.O_POSITIVE, consented=True, available=True):
+    def _make_geo_donor(
+        self,
+        index,
+        *,
+        lat,
+        lon,
+        blood_group=BloodGroup.O_POSITIVE,
+        consented=True,
+        available=True,
+        donation_area_label=None,
+    ):
         user = DonorSearchTests.make_user(200 + index)
         profile = DonorProfile.objects.create(
             user=user,
             blood_group=blood_group,
             division=self.division,
             district=self.district,
-            donation_area_label=f"Private Area {index}",
+            donation_area_label=f"Private Area {index}" if donation_area_label is None else donation_area_label,
             donation_area_latitude=lat,
             donation_area_longitude=lon,
             google_place_id=f"place-{index}",
@@ -475,3 +485,97 @@ class GeographicDonorSearchTests(TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.context["invalid_filters"])
             self.assertEqual(response.context["page_obj"].paginator.count, 0)
+
+    def test_generalized_area_display_protects_street_addresses_and_falls_back(self):
+        from apps.donors.services import coarse_distance_band, get_public_area_label
+
+        gulshan = self._make_geo_donor(
+            21,
+            lat="23.79475360",
+            lon="90.41430850",
+            donation_area_label="Gulshan 2, Dhaka 1212, Bangladesh",
+        )
+        street_donor = self._make_geo_donor(
+            22,
+            lat="23.79006910",
+            lon="90.41087350",
+            donation_area_label="House 45, Road 7, Block C, Banani, Dhaka 1213, Bangladesh",
+        )
+        road_only = self._make_geo_donor(
+            23,
+            lat="23.75387770",
+            lon="90.37124990",
+            donation_area_label="Road No. 16, Dhaka 1205, Bangladesh",
+        )
+        empty_area = DonorProfile.objects.create(
+            user=DonorSearchTests.make_user(224),
+            blood_group=BloodGroup.O_POSITIVE,
+            division=self.division,
+            district=self.district,
+            availability_status=AvailabilityStatus.AVAILABLE,
+            visibility_enabled=True,
+            public_alias="Admin Area Donor",
+            profile_status=DonorProfileStatus.ACTIVE,
+        )
+
+        self.assertEqual(get_public_area_label(gulshan), "Gulshan 2, Dhaka")
+        self.assertEqual(get_public_area_label(street_donor), "Banani, Dhaka")
+        self.assertEqual(get_public_area_label(road_only), "Dhaka")
+        self.assertEqual(get_public_area_label(empty_area), "Dhaka")
+        self.assertEqual(
+            get_public_area_label(DonorProfile(donation_area_label="")),
+            "Area shared on acceptance",
+        )
+
+        # Distance band thresholds
+        self.assertEqual(coarse_distance_band(1.5), "Within 2 km")
+        self.assertEqual(coarse_distance_band(4.2), "Within 5 km")
+        self.assertEqual(coarse_distance_band(9.8), "Within 10 km")
+        self.assertEqual(coarse_distance_band(15.0), "Within 20 km")
+        self.assertEqual(coarse_distance_band(35.0), "Within 50 km")
+        self.assertEqual(coarse_distance_band(60.0), "Over 50 km")
+
+        # Without location filter (authenticated): generalized area shown, NO distance band shown
+        self.client.force_login(gulshan.user)
+        no_loc = self.client.get(reverse("donors:search"))
+        no_loc_html = no_loc.content.decode()
+        self.assertIn("Gulshan 2, Dhaka", no_loc_html)
+        self.assertIn("Banani, Dhaka", no_loc_html)
+        self.assertNotIn("House 45", no_loc_html)
+        self.assertNotIn("Road 7", no_loc_html)
+        self.assertNotIn("Road No. 16", no_loc_html)
+        self.assertNotIn("Within 5 km", no_loc_html)
+        self.assertNotIn("Within 10 km", no_loc_html)
+
+        # With location filter: coarse distance band shown, no exact donor coordinates or Place ID
+        with_loc = self.client.get(
+            reverse("donors:search"),
+            {
+                "location_label": "Gulshan 2, Dhaka",
+                "latitude": "23.79400000",
+                "longitude": "90.41400000",
+                "radius_km": "10",
+            },
+        )
+        with_loc_html = with_loc.content.decode()
+        self.assertIn("Gulshan 2, Dhaka", with_loc_html)
+        self.assertIn("Within 2 km", with_loc_html)
+        self.assertNotIn("23.79475360", with_loc_html)
+        self.assertNotIn("90.41430850", with_loc_html)
+        self.assertNotIn("place-21", with_loc_html)
+
+        # Guest vs authenticated parity: logout does not hide/change generalized area
+        self.client.logout()
+        guest_loc = self.client.get(
+            reverse("donors:search"),
+            {
+                "location_label": "Gulshan 2, Dhaka",
+                "latitude": "23.79400000",
+                "longitude": "90.41400000",
+                "radius_km": "10",
+            },
+        )
+        guest_html = guest_loc.content.decode()
+        self.assertIn("Gulshan 2, Dhaka", guest_html)
+        self.assertIn("Within 2 km", guest_html)
+        self.assertNotIn("House 45", guest_html)

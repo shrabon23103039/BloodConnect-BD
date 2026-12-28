@@ -239,7 +239,10 @@
                       <h3>{{ profile.public_alias|default:"Blood donor" }}</h3>
                       <p class="donor-search__result-area">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2.2"/></svg>
-                        <span>{{ profile.district.name_en|default:"Area shared on acceptance" }}</span>
+                        <span>{{ profile.public_area_label|default:profile.district.name_en|default:"Area shared on acceptance" }}</span>
+                        {% if has_location_filter and profile.public_distance_band %}
+                          <span class="donor-search__distance-band">{{ profile.public_distance_band }}</span>
+                        {% endif %}
                       </p>
                       <span class="donor-search__availability"><span aria-hidden="true"></span>{{ profile.get_availability_status_display }}</span>
                     </div>
