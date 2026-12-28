@@ -735,3 +735,33 @@ def test_donor_search_passes_google_maps_key_when_configured_even_with_debug_fal
         enabled_resp = client.get(reverse("donors:profile"))
         assert enabled_resp.status_code == 200
         assert b'data-google-maps-api-key="synthetic-staging-maps-key"' in enabled_resp.content
+
+
+def test_free_staging_uses_redis_db_0_for_channel_layer():
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "DJANGO_SETTINGS_MODULE": "config.settings.free_staging",
+            "DJANGO_SECRET_KEY": "synthetic-free-staging-secret",
+            "DJANGO_ALLOWED_HOSTS": "staging.example.test",
+            "DJANGO_CSRF_TRUSTED_ORIGINS": "https://staging.example.test",
+            "DATABASE_URL": "postgresql://user:pass@db.example.test:5432/bcbd?sslmode=require",
+            "REDIS_URL": "rediss://default:pass@upstash.example.test:6379",
+        }
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import django; django.setup(); from django.conf import settings; "
+            "cfg = settings.CHANNEL_LAYERS['default']['CONFIG']; "
+            "assert cfg['hosts'] == ['rediss://default:pass@upstash.example.test:6379/0']; "
+            "assert cfg['prefix'] == 'asgi:'",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=environment,
+    )
+    assert result.returncode == 0, result.stderr
+

@@ -49,6 +49,18 @@ if not REDIS_URL:
     raise ImproperlyConfigured("REDIS_URL must be set in free staging.")
 redis_database_url(REDIS_URL, 0, require_tls=True)
 
+# Upstash Free provides a single Redis database (DB 0); use DB 0 with a dedicated
+# channel-layer prefix rather than inheriting DB 2 from base settings.
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {
+            "hosts": [redis_database_url(REDIS_URL, 0, require_tls=True)],
+            "prefix": "asgi:",
+        },
+    }
+}
+
 # Render Free does not include a background worker or Beat scheduler.
 # Disable Celery broker queueing so in-app notifications persist in PostgreSQL
 # without accumulating unconsumed tasks in Upstash Redis.
