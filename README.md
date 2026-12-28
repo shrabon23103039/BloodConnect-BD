@@ -102,7 +102,39 @@ docker compose config --quiet
 docker compose up --build
 ```
 
-The app is served at <http://localhost:8000>. Compose runs migrations when the web service starts and stores PostgreSQL data in the project-scoped `postgres_data` named volume. `docker compose down` stops the services and retains that volume. Do not use `docker compose down --volumes` unless you intentionally want to delete local database data.
+The app is served at <http://localhost:8000>. PostgreSQL data is stored in the project-scoped `postgres_data` named volume. `docker compose down` stops the services and retains that volume. Do not use `docker compose down --volumes` unless you intentionally want to delete local database data.
+
+### Fresh-PC one-command local setup (500 synthetic Dhaka donors)
+
+To initialize a fresh local Docker PostgreSQL database (`bcbd_dev`) with migrations, the `Dhaka` reference location hierarchy, and all **500** synthetic donor accounts (`synthetic-donors/donor_dataset.csv` + `synthetic-donors/location_manifest.csv`):
+
+**Windows PowerShell:**
+```powershell
+Copy-Item .env.example .env
+# Edit .env and set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+.\scripts\local_setup.ps1 -DemoPassword "<local-demo-password>"
+```
+
+**macOS / Linux:**
+```sh
+cp .env.example .env
+# Edit .env and set DJANGO_SECRET_KEY and POSTGRES_PASSWORD
+BLOODCONNECT_LOCAL_DEMO_PASSWORD="<local-demo-password>" sh scripts/local_setup.sh
+```
+
+**Manual step-by-step equivalent (PowerShell / CMD / sh):**
+1. **Database & service startup:** `docker compose up -d --build db redis web`
+2. **Schema migration:** `docker compose exec -T web python manage.py migrate --noinput`
+3. **Reference data + 500 synthetic donor initialization:** `docker compose exec -T web python manage.py seed_local_500_donors --confirm-local-demo`
+4. **Application health check:** open `http://127.0.0.1:8000/health/ready/` (expected HTTP `200`) and `http://127.0.0.1:8000/app/`.
+
+**Local dataset, login, verification, & reset notes:**
+- **Strict local isolation:** `seed_local_500_donors` runs **only** under `config.settings.development` (`DEBUG=True`), local PostgreSQL `bcbd_dev` (`db:5432` inside Compose or `127.0.0.1:55432` on host), and refuses Neon or hosted environments. The 500 local accounts are created independently in `bcbd_dev` and never connect to or share credentials with Neon staging.
+- **Demo login:** Sign in at `/accounts/login/` using any seeded email (`staging_batch1_001@example.test` .. `005` or `staging_donor_006@example.test` .. `500`) and your `--demo-password` (or the one-time `LOCAL_DEMO_PASSWORD` printed to terminal if omitted).
+- **Verify donor counts:** `docker compose exec -T web python manage.py shell -c "from apps.donors.models import DonorProfile; print(DonorProfile.objects.count(), DonorProfile.objects.discoverable().count())"` (expected `500 445`).
+- **Rerun safely (idempotent):** Re-running `seed_local_500_donors --confirm-local-demo` skips existing records, preserves manual accounts and existing passwords, and reports `already initialized (500/500)`.
+- **Reset local database safely:** `docker compose down --volumes` deletes local `bcbd_dev` data only; re-run `.\scripts\local_setup.ps1` to rebuild cleanly.
+- **Troubleshooting:** If `migrate` or seeding fails immediately after `up`, wait a few seconds for `db` to report `healthy` (`docker compose ps`) and re-run step 2 and step 3. If `.env` is missing `DJANGO_SECRET_KEY` or `POSTGRES_PASSWORD`, Compose will exit with a variable error.
 
 ### Run directly
 
