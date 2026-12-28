@@ -1,0 +1,37 @@
+neighbourhood,place_query,google_place_id,donation_area_label,public_area_label,latitude,longitude,status
+Mirpur,"Mirpur-1, Dhaka, Bangladesh",ChIJ3SnOb-nAVTcRTeapq1GezWw,"Mirpur-1, Dhaka, Bangladesh","Mirpur-1, Dhaka",23.79560370,90.35365480,GOOGLE_PLACES_VERIFIED
+Mirpur,"Mirpur-10, Dhaka, Bangladesh",ChIJ-7MyNdPAVTcRDbyyHMCwJys,"Mirpur-10, ঢাকা, Bangladesh","ঢাকা, Dhaka",23.80285560,90.37483440,GOOGLE_PLACES_VERIFIED
+Pallabi,"Pallabi, Mirpur, Dhaka, Bangladesh",ChIJu-Xs4gLBVTcRcGoylcidbkQ,"Mirpur, Dhaka, Bangladesh","Mirpur, Dhaka",23.81225160,90.34692700,GOOGLE_PLACES_VERIFIED
+Pallabi,"Pallabi Phase 2, Dhaka, Bangladesh",ChIJ43kWsiTBVTcRyxgKsBTh10g,"Pallabi, Dhaka, Bangladesh","Pallabi, Dhaka",23.82830880,90.36071370,GOOGLE_PLACES_VERIFIED
+Kazipara,"Kazipara, Mirpur, Dhaka, Bangladesh",ChIJaeEUsTLHVTcRHY3UPgSns0M,"East Kazipara, Dhaka, Bangladesh","East Kazipara, Dhaka",23.80001330,90.37601250,GOOGLE_PLACES_VERIFIED
+Kazipara,"West Kazipara, Dhaka, Bangladesh",ChIJG_AA4c3AVTcRklh1Zock5yk,"West Kazipara, Dhaka, Bangladesh","West Kazipara, Dhaka",23.79779500,90.37071610,GOOGLE_PLACES_VERIFIED
+Shewrapara,"Shewrapara, Mirpur, Dhaka, Bangladesh",ChIJRe0UibXAVTcRqRH7-9gShrg,"West Shewrapara, Dhaka, Bangladesh","West Shewrapara, Dhaka",23.78811990,90.37365840,GOOGLE_PLACES_VERIFIED
+Shewrapara,"East Shewrapara, Dhaka, Bangladesh",ChIJaSAQnTPHVTcRit-36VRwcxc,"East Shewrapara, Dhaka, Bangladesh","East Shewrapara, Dhaka",23.79331870,90.37660100,GOOGLE_PLACES_VERIFIED
+Dhanmondi,"Dhanmondi 27, Dhaka, Bangladesh",EiNSb2FkIE5vLiAxNiwgRGhha2EgMTIwNSwgQmFuZ2xhZGVzaCIuKiwKFAoSCROmQjJQv1U3ETQy_FYpGgWNEhQKEgmBawKHsLhVNxHCBFndu2Oljw,"Road No. 16, Dhaka 1205, Bangladesh",Dhaka,23.75387770,90.37124990,GOOGLE_PLACES_VERIFIED
+Dhanmondi,"Dhanmondi 15, Dhaka, Bangladesh",ChIJI1DPIbe4VTcRTOAuGpqB5HY,"15 Road No 6, Dhaka 1205, Bangladesh",Dhaka,23.74354270,90.38207990,GOOGLE_PLACES_VERIFIED
+Mohammadpur,"Mohammadpur Town Hall, Dhaka, Bangladesh",ChIJPU_fm1e_VTcRFPs56Gzr5Fc,"Town Hall, Dhaka 1207, Bangladesh","Town Hall, Dhaka",23.76038730,90.36633970,GOOGLE_PLACES_VERIFIED
+Mohammadpur,"Lalmatia, Mohammadpur, Dhaka, Bangladesh",ChIJ-ztxbwC_VTcRkLhch7Ol8DE,"1 Block #C, Dhaka 1205, Bangladesh",Dhaka,23.75456200,90.36967000,GOOGLE_PLACES_VERIFIED
+Adabor,"Adabor, Mohammadpur, Dhaka, Bangladesh",ChIJC0bmXJjAVTcRi3xW3HuTkE8,"712/18, Road No. 10, Dhaka 1207, Bangladesh",Dhaka,23.77384600,90.35812080,GOOGLE_PLACES_VERIFIED
+Adabor,"Shyamoli Housing, Adabor, Dhaka, Bangladesh",ChIJmyX8e8nBVTcR4EU0x7mO6Dk,"Shyamoli housing limited, Rd No # 06, Dhaka, Bangladesh","Shyamoli housing limited, Dhaka",23.83364340,90.36740700,GOOGLE_PLACES_VERIFIED
+Uttara,"Uttara Sector 3, Dhaka, Bangladesh",ChIJm2Lo2SPEVTcRmZEt43-YErg,"Sector 3, Dhaka 1230, Bangladesh","Sector 3, Dhaka",23.86540030,90.39720520,GOOGLE_PLACES_VERIFIED
+Uttara,"Uttara Sector 10, Dhaka, Bangladesh",ChIJB_LobWvEVTcRfRYQDYO2jmM,"Sector 10, Dhaka 1230, Bangladesh","Sector 10, Dhaka",23.88401200,90.38837350,GOOGLE_PLACES_VERIFIED
+Badda,"Middle Badda, Dhaka, Bangladesh",ChIJuYlZwJDHVTcRDRv_b12Yq3Y,"Middle Badda, Dhaka 1212, Bangladesh","Middle Badda, Dhaka",23.77981060,90.42371210,GOOGLE_PLACES_VERIFIED
+Badda,"Merul Badda, Dhaka, Bangladesh",ChIJ-yHuAZDHVTcRz6Ot7F4jhUo,"Merul Badda, Dhaka 1212, Bangladesh","Merul Badda, Dhaka",23.77237670,90.42253360,GOOGLE_PLACES_VERIFIED
+Gulshan,"Gulshan 1, Dhaka, Bangladesh",ChIJq07Cv57HVTcRekUSP1arfeo,"Gulshan 1, Dhaka 1212, Bangladesh","Gulshan 1, Dhaka",23.78206240,90.41605270,GOOGLE_PLACES_VERIFIED
+Gulshan,"Gulshan 2, Dhaka, Bangladesh",ChIJO1Q4uqfHVTcRLteW0krx1ZE,"Gulshan 2, Dhaka 1212, Bangladesh","Gulshan 2, Dhaka",23.79475360,90.41430850,GOOGLE_PLACES_VERIFIED
+Banani,"Banani Road 11, Dhaka, Bangladesh",ChIJV7iBWwrHVTcRcHNGouvdpG8,"11 Banani Bridge, Dhaka 1212, Bangladesh",Dhaka,23.79006910,90.41087350,GOOGLE_PLACES_VERIFIED
+Banani,"Banani Chairman Bari, Dhaka, Bangladesh",ChIJfUIBEBPHVTcR0o9_PqfKIrc,"Dhaka 1212, Bangladesh",Dhaka,23.78878000,90.40013400,GOOGLE_PLACES_VERIFIED
+Rampura,"Rampura Bazar, Dhaka, Bangladesh",ChIJK_f3mui5VTcR-HDJfI6lRoY,"317 DIT Rd, Dhaka 1219, Bangladesh",Dhaka,23.76067060,90.41919670,GOOGLE_PLACES_VERIFIED
+Rampura,"Banasree Block B, Rampura, Dhaka, Bangladesh",ChIJNXNk_4nHVTcRj6Iy6M8hngc,"House- 33 Road No. 6, Dhaka 1219, Bangladesh",Dhaka,23.76303550,90.42675820,GOOGLE_PLACES_VERIFIED
+Malibagh,"Malibagh Chowdhurypara, Dhaka, Bangladesh",ChIJfxf7dgC5VTcRDKjrdDTEl2g,"block b, 97 Malibagh Chowdhury Para Rd, Dhaka 1219, Bangladesh",Dhaka,23.75499980,90.41499340,GOOGLE_PLACES_VERIFIED
+Malibagh,"Shantinagar, Malibagh, Dhaka, Bangladesh",EiFTaGFudGluYWdhciBSZCwgRGhha2EsIEJhbmdsYWRlc2giLiosChQKEglH7qGGYLhVNxEC0x8oWhV5yhIUChIJgWsCh7C4VTcRwgRZ3btjpY8,"Shantinagar Rd, Dhaka, Bangladesh",Dhaka,23.73943010,90.41512840,GOOGLE_PLACES_VERIFIED
+Motijheel,"Motijheel Commercial Area, Dhaka, Bangladesh",ChIJfROdcFC4VTcRicg16monHZo,"Motijheel Commercial Area, Dhaka, Bangladesh","Motijheel Commercial Area, Dhaka",23.72776120,90.41899840,GOOGLE_PLACES_VERIFIED
+Motijheel,"Arambagh, Motijheel, Dhaka, Bangladesh",ChIJ9YxpB1u4VTcR4zqMGPvMIEM,"Arambagh, Dhaka, Bangladesh","Arambagh, Dhaka",23.73073630,90.41899840,GOOGLE_PLACES_VERIFIED
+Jatrabari,"Jatrabari, Dhaka, Bangladesh",ChIJA21Wfcy5VTcR0kxQwJqkciQ,"Jatrabari, Dhaka, Bangladesh","Jatrabari, Dhaka",23.71061020,90.43490920,GOOGLE_PLACES_VERIFIED
+Jatrabari,"Shanir Akhra, Jatrabari, Dhaka, Bangladesh",ChIJzaXKQku3VTcRjT-ewGXPIv8,"1/13/17, Bir Mukti Joddha Rafiqul Islam Sarak, (Opposite of Nurunessa Bibi Dakhil Madrasa) Muslimabad, Bagan Bari, Jatrabari, ঢাকা 1236, Bangladesh","ঢাকা, Dhaka",23.70310350,90.45337830,GOOGLE_PLACES_VERIFIED
+Lalbagh,"Lalbagh Fort, Dhaka, Bangladesh",ChIJAQAAANm4VTcRYuhm_G8xFk4,"Lalbagh Rd, Dhaka 1211, Bangladesh",Dhaka,23.71886050,90.38815960,GOOGLE_PLACES_VERIFIED
+Lalbagh,"Azimpur, Lalbagh, Dhaka, Bangladesh",ChIJld3lSMW4VTcREmvZiBFtaYc,"Azimpur, Dhaka, Bangladesh","Azimpur, Dhaka",23.72859180,90.38543000,GOOGLE_PLACES_VERIFIED
+Old Dhaka,"Sadarghat, Old Dhaka, Bangladesh",EilTYWRhcmdoYXQgLSBHYWJ0b2xpIFJkLCBEaGFrYSwgQmFuZ2xhZGVzaCIuKiwKFAoSCdWRMlIrv1U3EVRYFlbLGNY0EhQKEgmBawKHsLhVNxHCBFndu2Oljw,"Sadarghat - Gabtoli Rd, Dhaka, Bangladesh",Dhaka,23.72147710,90.37596180,GOOGLE_PLACES_VERIFIED
+Old Dhaka,"Wari, Old Dhaka, Bangladesh",ChIJvdFCQAC5VTcRefodahmfjbU,"53, 1 BCC Rd, Dhaka, Bangladesh",Dhaka,23.72090050,90.41232760,GOOGLE_PLACES_VERIFIED
+Khilkhet,"Khilkhet, Dhaka, Bangladesh",ChIJIT3IK0LGVTcRi6346WzJGzo,"Khilkhet, Dhaka, Bangladesh","Khilkhet, Dhaka",23.83112240,90.42430130,GOOGLE_PLACES_VERIFIED
+Khilkhet,"Nikunja 2, Khilkhet, Dhaka, Bangladesh",ChIJ4W70eF7GVTcRT2OJfNOfAD4,"Nikunja 2, Dhaka, Bangladesh","Nikunja 2, Dhaka",23.83188360,90.41782010,GOOGLE_PLACES_VERIFIED
