@@ -771,11 +771,23 @@
   align-items: center;
   color: #6d737d;
   display: flex;
+  flex-wrap: wrap;
   font-size: .75rem;
-  gap: .28rem;
+  gap: .28rem .4rem;
   line-height: 1.35;
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.donor-search__distance-band {
+  background: #f1f5f9;
+  border: 1px solid #dbe4ee;
+  border-radius: 999px;
+  color: #334155;
+  font-size: .6875rem;
+  font-weight: 600;
+  padding: .1rem .45rem;
+  white-space: nowrap;
 }
 
 .donor-search__result-area svg {

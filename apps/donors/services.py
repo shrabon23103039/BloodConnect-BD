@@ -1,6 +1,7 @@
 """Owner-scoped donor profile writes, geo filtering, and lifecycle transitions."""
 
 import math
+import re
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -245,6 +246,80 @@ def bounding_box_for_radius(
     return min_lat, max_lat, min_lng, max_lng
 
 
+_STREET_LEVEL_PATTERN = re.compile(
+    r"(?:^\s*#?\d)|"
+    r"\b(?:road|rd|street|st|lane|ln|avenue|ave|house|plot|holding|flat|"
+    r"apartment|apt|floor|suite|building|bldg|tower|plaza|bridge|gate|"
+    r"block|sarani|soroni|goli|bypass|highway|expressway)\b",
+    re.IGNORECASE,
+)
+_TRAILING_POSTCODE_PATTERN = re.compile(r"\s+\b\d{4}\b$")
+_PURE_POSTCODE_PATTERN = re.compile(r"^\d{4}$")
+
+
+def coarse_distance_band(distance_km: float) -> str:
+    """Return a privacy-safe coarse straight-line distance band label."""
+    if distance_km <= 2.0:
+        return "Within 2 km"
+    if distance_km <= 5.0:
+        return "Within 5 km"
+    if distance_km <= 10.0:
+        return "Within 10 km"
+    if distance_km <= 20.0:
+        return "Within 20 km"
+    if distance_km <= 50.0:
+        return "Within 50 km"
+    return "Over 50 km"
+
+
+def _generalize_area_text(raw_label: str, district_name: str) -> str:
+    """Extract a generalized neighbourhood/district label, stripping street-level parts."""
+    clean_district = (district_name or "").strip()
+    segments = [part.strip() for part in (raw_label or "").split(",") if part.strip()]
+    if len(segments) < 2:
+        return clean_district
+    safe_segments: list[str] = []
+    for segment in segments:
+        if segment.lower() == "bangladesh":
+            continue
+        segment = _TRAILING_POSTCODE_PATTERN.sub("", segment).strip()
+        if not segment or _PURE_POSTCODE_PATTERN.match(segment):
+            continue
+        if _STREET_LEVEL_PATTERN.search(segment):
+            continue
+        if clean_district and segment.lower() == clean_district.lower():
+            continue
+        if not any(existing.lower() == segment.lower() for existing in safe_segments):
+            safe_segments.append(segment)
+
+    if safe_segments:
+        neighbourhood = safe_segments[-1]
+        if clean_district:
+            return f"{neighbourhood}, {clean_district}"
+        return neighbourhood
+    return clean_district
+
+
+def get_public_area_label(profile: DonorProfile) -> str:
+    """Return a privacy-safe generalized area label for public donor search cards."""
+    district_name = profile.district.name_en.strip() if profile.district_id and profile.district else ""
+
+    if getattr(profile, "city_zone_id", None) and profile.city_zone:
+        zone_name = profile.city_zone.name_en.strip()
+        return f"{zone_name}, {district_name}" if district_name else zone_name
+    if getattr(profile, "upazila_id", None) and profile.upazila:
+        upazila_name = profile.upazila.name_en.strip()
+        return f"{upazila_name}, {district_name}" if district_name else upazila_name
+
+    generalized = _generalize_area_text(
+        getattr(profile, "donation_area_label", "") or "",
+        district_name,
+    )
+    if generalized and generalized.lower() != district_name.lower():
+        return generalized
+    return district_name or "Area shared on acceptance"
+
+
 def filter_discoverable_donors_by_location(
     queryset,
     *,
@@ -273,6 +348,7 @@ def filter_discoverable_donors_by_location(
             float(profile.donation_area_longitude),
         )
         if dist <= radius_km:
+            profile.public_distance_band = coarse_distance_band(dist)
             matched.append((dist, (profile.public_alias or "").lower(), str(profile.id), profile))
     matched.sort(key=lambda item: (item[0], item[1], item[2]))
     return [item[3] for item in matched]

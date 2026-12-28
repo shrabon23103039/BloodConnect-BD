@@ -25,6 +25,7 @@ from apps.donors.search_forms import DEFAULT_DONOR_SEARCH_RADIUS_KM, DonorSearch
 from apps.donors.services import (
     deactivate_donor_profile,
     filter_discoverable_donors_by_location,
+    get_public_area_label,
     pause_donor_profile,
     save_donor_profile,
 )
@@ -53,7 +54,7 @@ def donor_search(request):
 
         base_qs = (
             base_qs.discoverable()
-            .select_related("district")
+            .select_related("district", "upazila", "city_zone")
             .only(
                 "id",
                 "public_alias",
@@ -63,6 +64,8 @@ def donor_search(request):
                 "donation_area_latitude",
                 "donation_area_longitude",
                 "district__name_en",
+                "upazila__name_en",
+                "city_zone__name_en",
             )
         )
 
@@ -83,6 +86,10 @@ def donor_search(request):
 
     paginator = Paginator(profiles, DONOR_SEARCH_PAGE_SIZE)
     page_obj = paginator.get_page(request.GET.get("page"))
+    for profile in page_obj.object_list:
+        profile.public_area_label = get_public_area_label(profile)
+        if not has_location_filter:
+            profile.public_distance_band = ""
     query_params = request.GET.copy()
     query_params.pop("page", None)
     return render(
