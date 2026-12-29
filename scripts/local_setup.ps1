@@ -33,6 +33,7 @@ if ($DemoPassword) {
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "[5/5] Verifying application readiness at http://127.0.0.1:8000/health/ready/..."
-$resp = Invoke-WebRequest -Uri "http://127.0.0.1:8000/health/ready/" -UseBasicParsing -TimeoutSec 15
-Write-Host "Health check HTTP $($resp.StatusCode) — Local BloodConnectBD is ready at http://127.0.0.1:8000/"
+$webPort = if ($env:WEB_PORT) { $env:WEB_PORT } else { "8000" }
+Write-Host "[5/5] Verifying application readiness at http://127.0.0.1:${webPort}/health/ready/..."
+$resp = Invoke-WebRequest -Uri "http://127.0.0.1:${webPort}/health/ready/" -UseBasicParsing -TimeoutSec 15
+Write-Host "Health check HTTP $($resp.StatusCode) - Local BloodConnectBD is ready at http://127.0.0.1:${webPort}/"
