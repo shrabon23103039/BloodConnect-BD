@@ -40,11 +40,13 @@
         {% if google_oauth_enabled %}
           <form id="registration-google-oauth" method="post" action="{% provider_login_url 'google' %}" data-google-oauth-form hidden>
             {% csrf_token %}
+            {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
           </form>
         {% endif %}
 
         <form method="post" novalidate class="registration-form" data-registration-form>
         {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
         {{ form.identifier_type }}
 
         <div class="registration-field">

@@ -63,7 +63,7 @@
         <button class="btn btn-brand login-submit" type="submit">Sign in <span aria-hidden="true">&rarr;</span></button>
       </form>
 
-      <p class="login-register">Don't have an account? <a href="{% url 'accounts:register' %}">Register</a></p>
+      <p class="login-register">Don't have an account? <a href="{% url 'accounts:register' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Register</a></p>
     </div>
   </div>
 </section>

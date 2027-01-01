@@ -80,11 +80,13 @@ def incoming_contact_requests(request):
 @require_http_methods(["GET", "POST"])
 def create_contact_request_view(request):
     _require_active_account(request.user)
+    requested_donor_id = request.GET.get("donor")
+    selected_donor_unavailable = False
     if request.method == "POST":
         form = ContactRequestForm(
             request.POST,
             user=request.user,
-            donor_profile_id=request.GET.get("donor"),
+            donor_profile_id=requested_donor_id,
         )
         if form.is_valid():
             try:
@@ -108,9 +110,18 @@ def create_contact_request_view(request):
     else:
         form = ContactRequestForm(
             user=request.user,
-            donor_profile_id=request.GET.get("donor"),
+            donor_profile_id=requested_donor_id,
         )
-    return render(request, "connections/create.html", {"form": form})
+        if requested_donor_id and form.initial.get("donor_profile") is None:
+            selected_donor_unavailable = True
+    return render(
+        request,
+        "connections/create.html",
+        {
+            "form": form,
+            "selected_donor_unavailable": selected_donor_unavailable,
+        },
+    )
 
 
 @login_required

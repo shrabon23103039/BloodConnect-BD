@@ -13,6 +13,11 @@
 
   <form method="post" class="bc-card">
     {% csrf_token %}
+    {% if selected_donor_unavailable %}
+      <div class="alert alert-warning" role="alert">
+        The selected donor is no longer available or contactable. You can choose another available donor below or <a class="alert-link" href="{% url 'donors:search' %}">return to donor search</a>.
+      </div>
+    {% endif %}
     {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors }}</div>{% endif %}
 
     <div class="row g-3">

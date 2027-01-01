@@ -318,7 +318,12 @@ class VerificationWebFlowTests(TestCase):
             follow=True,
         )
         self.assertEqual(verified.status_code, 200)
-        self.assertContains(verified, "Your email has been verified. You can now sign in.")
+        self.assertRedirects(verified, reverse("home"))
+        self.assertEqual(str(self.client.session.get("_auth_user_id")), str(pending.pk))
+        self.assertIn(
+            "Your email has been verified and you are now signed in.",
+            [str(msg) for msg in verified.context["messages"]],
+        )
         pending.refresh_from_db()
         self.assertEqual(pending.account_status, AccountStatus.ACTIVE)
 
@@ -351,7 +356,8 @@ class VerificationWebFlowTests(TestCase):
             reverse("accounts:verify"),
             {"identifier": pending.email, "code": code},
         )
-        self.assertRedirects(verified, reverse("accounts:login"))
+        self.assertRedirects(verified, reverse("home"))
+        self.assertEqual(str(self.client.session.get("_auth_user_id")), str(pending.pk))
         pending.refresh_from_db()
         self.assertEqual(pending.account_status, AccountStatus.ACTIVE)
         self.assertIsNotNone(pending.email_verified_at)

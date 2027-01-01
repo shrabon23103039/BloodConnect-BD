@@ -3,23 +3,25 @@
 import logging
 
 from django.contrib import messages
-from django.contrib.auth import views as auth_views
 from django.contrib.auth import get_user_model
+from django.contrib.auth import login as auth_login
+from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
-from django.conf import settings
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import DatabaseError, IntegrityError, transaction
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
-from django.urls import reverse_lazy
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme, urlencode
 from django.views.decorators.http import require_http_methods, require_POST
 
 from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.providers.google.views import oauth2_callback, oauth2_login
 from allauth.socialaccount.models import SocialAccount
 
+from apps.accounts.authentication import IdentifierBackend
 from apps.accounts.forms import (
     AccountPasswordResetForm,
     IdentifierAuthenticationForm,
@@ -55,6 +57,33 @@ from apps.accounts.verification import (
 from apps.governance.models import ConsentSource, ConsentType, record_consent
 
 oauth_logger = logging.getLogger("bloodconnect.oauth")
+_POST_AUTH_NEXT_SESSION_KEY = "post_auth_next"
+_AUTH_BACKEND_PATH = "apps.accounts.authentication.IdentifierBackend"
+
+
+def _get_safe_next_url(request, raw_next: str | None) -> str:
+    """Return raw_next only when it is a safe internal path for this host."""
+    if not isinstance(raw_next, str):
+        return ""
+    candidate = raw_next.strip()
+    if not candidate or not candidate.startswith("/") or candidate.startswith("//"):
+        return ""
+    if not url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return ""
+    return candidate
+
+
+def _extract_safe_next_url(request) -> str:
+    """Extract and validate a safe internal next URL from request params or session."""
+    explicit_next = request.POST.get("next") or request.GET.get("next")
+    safe_explicit = _get_safe_next_url(request, explicit_next)
+    if safe_explicit:
+        return safe_explicit
+    return _get_safe_next_url(request, request.session.get(_POST_AUTH_NEXT_SESSION_KEY, ""))
 
 
 @limited_by_ip(
@@ -63,6 +92,9 @@ oauth_logger = logging.getLogger("bloodconnect.oauth")
 )
 @require_http_methods(["GET", "POST"])
 def register(request):
+    next_url = _extract_safe_next_url(request)
+    if next_url:
+        request.session[_POST_AUTH_NEXT_SESSION_KEY] = next_url
     form = RegistrationForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         values = form.cleaned_data
@@ -93,13 +125,16 @@ def register(request):
                     request,
                     "An account with those details is already verified. Please sign in.",
                 )
-                return redirect("accounts:login")
+                login_url = reverse("accounts:login")
+                if next_url:
+                    return redirect(f"{login_url}?{urlencode({'next': next_url})}")
+                return redirect(login_url)
             if existing_user.account_status != AccountStatus.PENDING:
                 messages.error(
                     request,
                     "This account cannot be registered right now. Contact support if needed.",
                 )
-                return render(request, "accounts/register.html", {"form": form})
+                return render(request, "accounts/register.html", {"form": form, "next": next_url})
             target_user = existing_user
             created_new = False
         else:
@@ -152,7 +187,7 @@ def register(request):
                 None,
                 "We could not send the verification code right now. Please try again.",
             )
-            return render(request, "accounts/register.html", {"form": form})
+            return render(request, "accounts/register.html", {"form": form, "next": next_url})
         except VerificationRateLimited as exc:
             request.session["verification_identifier"] = identifier
             request.session["verification_code_only"] = True
@@ -179,7 +214,7 @@ def register(request):
             int(timezone.now().timestamp()) + cooldown_seconds
         )
         return redirect("accounts:verify")
-    return render(request, "accounts/register.html", {"form": form})
+    return render(request, "accounts/register.html", {"form": form, "next": next_url})
 
 
 def registration_submitted(request):
@@ -264,24 +299,43 @@ def verify_account(request):
                 form.cleaned_data["code"],
             )
         ):
+            user.refresh_from_db()
             request.session.pop("verification_identifier", None)
             request.session.pop("verification_code_only", None)
             request.session.pop("verification_request_submitted", None)
             request.session.pop("verification_cooldown_until", None)
+            pending_invitation = _get_safe_next_url(
+                request,
+                request.session.pop("pending_invitation_next", ""),
+            )
+            post_auth_next = _get_safe_next_url(
+                request,
+                request.session.pop(_POST_AUTH_NEXT_SESSION_KEY, ""),
+            )
+            destination = (
+                pending_invitation
+                if pending_invitation.startswith("/app/organization/invitations/")
+                else (post_auth_next or reverse("home"))
+            )
             identifier_type = "email" if user.email else "phone"
+            if (
+                user.account_status == AccountStatus.ACTIVE
+                and user.is_active
+                and IdentifierBackend().user_can_authenticate(user)
+            ):
+                auth_login(request, user, backend=_AUTH_BACKEND_PATH)
+                messages.success(
+                    request,
+                    f"Your {identifier_type} has been verified and you are now signed in.",
+                )
+                return redirect(destination)
+
             messages.success(
                 request,
                 f"Your {identifier_type} has been verified. You can now sign in.",
             )
-            pending_next = request.session.pop("pending_invitation_next", "")
-            if (
-                isinstance(pending_next, str)
-                and pending_next.startswith("/app/organization/invitations/")
-            ):
-                from django.urls import reverse
-                from django.utils.http import urlencode
-
-                return redirect(f"{reverse('accounts:login')}?{urlencode({'next': pending_next})}")
+            if destination != reverse("home"):
+                return redirect(f"{reverse('accounts:login')}?{urlencode({'next': destination})}")
             return redirect("accounts:login")
 
         error_msg = "The code is invalid, expired, or already used."
@@ -693,7 +747,15 @@ class ThrottledLoginView(auth_views.LoginView):
 
     @limited_by_ip(scope="login", limit=10, window_seconds=60, methods={"POST"})
     def dispatch(self, request, *args, **kwargs):
+        if request.method == "GET":
+            safe_next = _get_safe_next_url(request, request.GET.get("next"))
+            if safe_next:
+                request.session[_POST_AUTH_NEXT_SESSION_KEY] = safe_next
         return super().dispatch(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        self.request.session.pop(_POST_AUTH_NEXT_SESSION_KEY, None)
+        return super().form_valid(form)
 
 
 class ThrottledPasswordResetView(auth_views.PasswordResetView):
@@ -777,6 +839,12 @@ def google_oauth_start(request):
     """Apply the account IP throttle before django-allauth starts OAuth."""
     if not settings.GOOGLE_OAUTH_ENABLED:
         return redirect("accounts:login")
+    safe_next = _get_safe_next_url(
+        request,
+        request.POST.get("next") or request.GET.get("next"),
+    )
+    if safe_next:
+        request.session[_POST_AUTH_NEXT_SESSION_KEY] = safe_next
     try:
         return oauth2_login(request)
     except (ImmediateHttpResponse, Http404, PermissionDenied):
