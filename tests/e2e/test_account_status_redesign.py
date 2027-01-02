@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from django.core.cache import cache
 from django.urls import reverse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from apps.accounts.verification import mock_verification_provider
 
@@ -149,7 +149,12 @@ def test_registration_status_verification_request_and_code_flow(live_server):
         assert page.locator("input[name='code']").input_value() == code
         assert page.get_by_text("One six-digit code was filled.").is_visible()
         page.get_by_role("button", name="Verify account").click()
-        assert page.wait_for_url(f"**{reverse('accounts:login')}") is None
-        assert page.get_by_role("status").get_by_text("Your email has been verified.").is_visible()
+        expect(page).to_have_url(f"{live_server.url}{reverse('home')}")
+        expect(page.get_by_role("status")).to_contain_text(
+            "Your email has been verified and you are now signed in."
+        )
+        assert page.get_by_role("heading", name="Welcome back, Synthetic Status Flow.").is_visible()
+        page.goto(f"{live_server.url}{reverse('connections:create')}")
+        expect(page).to_have_url(f"{live_server.url}{reverse('connections:create')}")
         assert not errors, errors
         browser.close()

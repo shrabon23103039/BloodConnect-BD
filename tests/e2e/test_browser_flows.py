@@ -114,14 +114,10 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         assert len(mock_verification_provider.messages) == 1
         recipient_page.locator("input[name='code']").fill(code)
         recipient_page.get_by_role("button", name="Verify Email").click()
-        assert recipient_page.url.endswith(reverse("accounts:login"))
-        assert recipient_page.get_by_text(
-            "Your email has been verified. You can now sign in."
-        ).is_visible()
-
-        recipient_page.locator("input[name='username']").fill(RECIPIENT_EMAIL)
-        recipient_page.locator("input[name='password']").fill(RECIPIENT_PASSWORD)
-        recipient_page.get_by_role("button", name="Sign in").click()
+        expect(recipient_page).to_have_url(f"{live_server.url}{reverse('home')}")
+        expect(recipient_page.get_by_role("status")).to_contain_text(
+            "Your email has been verified and you are now signed in."
+        )
         desktop_navigation = recipient_page.get_by_role(
             "complementary", name="Application navigation"
         )
@@ -160,6 +156,7 @@ def test_registration_search_contact_request_accept_flow(live_server, settings):
         recipient_page.goto(f"{live_server.url}{reverse('donors:search')}")
         assert recipient_page.get_by_role("heading", name="Synthetic browser alias").is_visible()
         recipient_page.get_by_role("link", name="Request contact").click()
+        expect(recipient_page.locator("select[name='donor_profile']")).to_have_value(str(donor.pk))
         recipient_page.locator("select[name='donor_profile']").select_option(str(donor.pk))
         recipient_page.get_by_label("Message").fill("Synthetic browser contact request")
         recipient_page.get_by_role("button", name="Send contact request").click()

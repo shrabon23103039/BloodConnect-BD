@@ -25,6 +25,12 @@
     </div>
   </header>
 
+  {% if messages %}
+    {% for message in messages %}
+      <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% else %}alert-info{% endif %}" role="status">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
   <section class="bc-kpi-grid" aria-label="Your activity summary">
     <a class="bc-kpi-card" href="{% url 'connections:incoming' %}">
       <span class="bc-kpi-label">Incoming contact requests</span>
