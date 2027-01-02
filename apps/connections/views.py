@@ -14,6 +14,8 @@ from django.views.decorators.http import require_http_methods, require_POST
 from apps.accounts.models import AccountStatus
 from apps.accounts.throttling import limited_by_ip
 from apps.connections.forms import ContactRequestForm
+from apps.donors.models import DonorProfile
+from apps.donors.services import get_public_area_label
 from apps.connections.models import (
     Connection,
     ConnectionStatus,
@@ -81,7 +83,20 @@ def incoming_contact_requests(request):
 def create_contact_request_view(request):
     _require_active_account(request.user)
     requested_donor_id = request.GET.get("donor")
+    selected_donor = None
+    selected_donor_area = ""
     selected_donor_unavailable = False
+    if requested_donor_id:
+        try:
+            selected_donor = (
+                DonorProfile.objects.contactable()
+                .select_related("district", "division")
+                .get(pk=requested_donor_id)
+            )
+            selected_donor_area = get_public_area_label(selected_donor)
+        except (DonorProfile.DoesNotExist, ValueError, ValidationError):
+            selected_donor_unavailable = True
+
     if request.method == "POST":
         form = ContactRequestForm(
             request.POST,
@@ -119,6 +134,8 @@ def create_contact_request_view(request):
         "connections/create.html",
         {
             "form": form,
+            "selected_donor": selected_donor,
+            "selected_donor_area": selected_donor_area,
             "selected_donor_unavailable": selected_donor_unavailable,
         },
     )

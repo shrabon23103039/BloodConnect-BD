@@ -135,5 +135,6 @@ def test_guest_search_preserves_next_redirect_to_contact_request(client):
     assert res.status_code == 200
     assert b"Guest Visible Donor" in res.content
     assert b"donor.guest@example.com" not in res.content
-    assert b"Sign in to request" in res.content
+    assert b"Contact donor" in res.content
+    assert f"{reverse('accounts:register')}?next=".encode() in res.content
     assert f"donor%3D{donor_profile.pk}".encode() in res.content

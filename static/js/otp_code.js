@@ -62,4 +62,28 @@
     window.setTimeout(update, 1000);
   };
   update();
+
+  const resendForm = document.querySelector("[data-resend-form]");
+  if (resendForm) {
+    resendForm.addEventListener("submit", () => {
+      resendBtn.disabled = true;
+      resendBtn.setAttribute("aria-busy", "true");
+      resendLabel.textContent = "Sending...";
+    });
+  }
+})();
+
+(() => {
+  const verifyForm = document.querySelector("[data-verify-form]");
+  const submitBtn = document.querySelector("[data-verify-submit]");
+  const submitLabel = document.querySelector("[data-verify-submit-label]");
+  if (!verifyForm || !submitBtn) return;
+
+  verifyForm.addEventListener("submit", () => {
+    submitBtn.disabled = true;
+    submitBtn.setAttribute("aria-busy", "true");
+    if (submitLabel) {
+      submitLabel.textContent = "Verifying...";
+    }
+  });
 })();

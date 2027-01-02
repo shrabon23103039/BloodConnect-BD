@@ -250,7 +250,7 @@
                       {% if user.is_authenticated %}
                         <a class="btn btn-brand" href="{% url 'connections:create' %}?donor={{ profile.pk }}">Request contact</a>
                       {% else %}
-                        <a class="btn btn-brand" href="{% url 'accounts:login' %}?next={% url 'connections:create' %}%3Fdonor%3D{{ profile.pk }}">Sign in to request</a>
+                        <a class="btn btn-brand" href="{% url 'accounts:register' %}?next={% url 'connections:create' %}%3Fdonor%3D{{ profile.pk }}">Contact donor</a>
                       {% endif %}
                     </div>
                   </div>

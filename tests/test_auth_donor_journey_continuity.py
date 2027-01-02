@@ -96,23 +96,27 @@ def test_guest_donor_contact_journey_auto_authenticates_and_restores_donor(
     client, contactable_donor
 ):
     provider = mock_verification_provider
-    # 1. Guest searches donors and sees Sign in to request link with next=/app/contact-requests/new/?donor=<id>
+    # 1. Guest searches donors and sees Contact donor link to register with next=/app/contact-requests/new/?donor=<id>
     search_res = client.get(reverse("donors:search"))
     assert search_res.status_code == 200
     contact_next = f"{reverse('connections:create')}?donor={contactable_donor.pk}"
-    login_url = f"{reverse('accounts:login')}?next={reverse('connections:create')}%3Fdonor%3D{contactable_donor.pk}"
-    assert login_url in search_res.content.decode()
+    register_url = f"{reverse('accounts:register')}?next={reverse('connections:create')}%3Fdonor%3D{contactable_donor.pk}"
+    login_url = f"{reverse('accounts:login')}?next={quote(contact_next)}"
+    assert register_url in search_res.content.decode()
+    assert "Contact donor" in search_res.content.decode()
 
-    # 2. Login page preserves next on Register link
-    login_res = client.get(login_url)
-    assert login_res.status_code == 200
-    register_url = f"{reverse('accounts:register')}?next={quote(contact_next)}"
-    assert register_url in login_res.content.decode()
-
-    # 3. Guest opens register page with ?next=... and submits registration
+    # 2. Register page preserves next on Sign in link, and Login page preserves next on Register link
     reg_get = client.get(register_url)
     assert reg_get.status_code == 200
-    assert f'name="next" value="{contact_next}"' in reg_get.content.decode()
+    reg_body = reg_get.content.decode()
+    assert f'name="next" value="{contact_next}"' in reg_body
+    assert login_url in reg_body
+
+    login_res = client.get(login_url)
+    assert login_res.status_code == 200
+    assert f"{reverse('accounts:register')}?next={quote(contact_next)}" in login_res.content.decode()
+
+    # 3. Guest submits registration with preserved next
 
     # Record pre-auth session key to verify rotation after verification
     pre_session_key = client.session.session_key
@@ -148,11 +152,17 @@ def test_guest_donor_contact_journey_auto_authenticates_and_restores_donor(
     assert ContactRequest.objects.count() == 0
     contact_get = client.get(verify_res.url)
     assert contact_get.status_code == 200
+    contact_body = contact_get.content.decode()
+    assert "data-selected-donor-card" in contact_body
+    assert "Dhaka Donor Continuity" in contact_body
+    assert "Gulshan 2, Dhaka" in contact_body
+    assert "donor.continuity@example.test" not in contact_body
+    assert "ChIJO1Q4uqfHVTcRLteW0krx1ZE" not in contact_body
     form = contact_get.context["form"]
     assert form.initial["donor_profile"].pk == contactable_donor.pk
     assert form.initial["blood_group"] == BloodGroup.O_POSITIVE
 
-    # 6. User explicitly submits the contact request
+    # 6. User explicitly submits the contact request and sees real Pending confirmation
     needed_by = (timezone.now() + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M")
     contact_post = client.post(
         verify_res.url,
@@ -165,8 +175,13 @@ def test_guest_donor_contact_journey_auto_authenticates_and_restores_donor(
             "facility_name": "Dhaka Medical Center",
             "message": "Coordinating urgent blood need.",
         },
+        follow=True,
     )
-    assert contact_post.status_code == 302
+    assert contact_post.status_code == 200
+    confirm_body = contact_post.content.decode()
+    assert "Your contact request was sent to the donor." in confirm_body
+    assert "Next step:" in confirm_body
+    assert "Pending" in confirm_body
     cr = ContactRequest.objects.get(recipient=recipient, donor_profile=contactable_donor)
     assert cr.blood_request.blood_group == BloodGroup.O_POSITIVE
 
@@ -253,3 +268,65 @@ def test_unavailable_or_invalid_donor_shows_meaningful_warning(client, contactab
     bad_res = client.get(f"{reverse('connections:create')}?donor=not-a-uuid")
     assert bad_res.status_code == 200
     assert "no longer available or contactable" in bad_res.content.decode()
+
+
+@pytest.mark.django_db
+def test_duplicate_direct_contact_request_is_prevented_and_never_shows_success(
+    client, contactable_donor
+):
+    recipient = User.objects.create_user(
+        email="dup.recipient@example.test",
+        display_name="Duplicate Guard Recipient",
+        password="Synthetic-Active-Password!2026",
+    )
+    recipient.account_status = AccountStatus.ACTIVE
+    recipient.email_verified_at = timezone.now()
+    recipient.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+    client.force_login(recipient)
+
+    url = f"{reverse('connections:create')}?donor={contactable_donor.pk}"
+    needed_by = (timezone.now() + timedelta(hours=12)).strftime("%Y-%m-%dT%H:%M")
+    payload = {
+        "donor_profile": str(contactable_donor.pk),
+        "blood_group": BloodGroup.O_POSITIVE,
+        "units_requested": "1",
+        "required_at": needed_by,
+        "urgency": "NORMAL",
+        "facility_name": "Dhaka Hospital",
+        "message": "First request.",
+    }
+    first = client.post(url, payload, follow=True)
+    assert first.status_code == 200
+    assert "Your contact request was sent to the donor." in first.content.decode()
+    assert ContactRequest.objects.filter(recipient=recipient, donor_profile=contactable_donor).count() == 1
+
+    second = client.post(url, payload, follow=True)
+    assert second.status_code == 200
+    second_body = second.content.decode()
+    assert "A contact request is already pending for this donor." in second_body
+    assert "Your contact request was sent to the donor." not in second_body
+    assert ContactRequest.objects.filter(recipient=recipient, donor_profile=contactable_donor).count() == 1
+
+
+@pytest.mark.django_db
+def test_authenticated_user_visiting_register_is_redirected_to_next_or_home(
+    client, contactable_donor
+):
+    recipient = User.objects.create_user(
+        email="signedin.recipient@example.test",
+        display_name="Signed In Recipient",
+        password="Synthetic-Active-Password!2026",
+    )
+    recipient.account_status = AccountStatus.ACTIVE
+    recipient.email_verified_at = timezone.now()
+    recipient.save(update_fields=["account_status", "email_verified_at", "updated_at"])
+    client.force_login(recipient)
+
+    contact_next = f"{reverse('connections:create')}?donor={contactable_donor.pk}"
+    res = client.get(f"{reverse('accounts:register')}?next={quote(contact_next)}")
+    assert res.status_code == 302
+    assert res.url == contact_next
+
+    home_res = client.get(reverse("accounts:register"))
+    assert home_res.status_code == 302
+    assert home_res.url == reverse("home")

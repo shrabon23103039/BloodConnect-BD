@@ -93,6 +93,8 @@ def _extract_safe_next_url(request) -> str:
 @require_http_methods(["GET", "POST"])
 def register(request):
     next_url = _extract_safe_next_url(request)
+    if request.user.is_authenticated:
+        return redirect(next_url or reverse("home"))
     if next_url:
         request.session[_POST_AUTH_NEXT_SESSION_KEY] = next_url
     form = RegistrationForm(request.POST or None)
@@ -205,7 +207,7 @@ def register(request):
                 None,
                 "We could not complete registration with those details. Please check and try again.",
             )
-            return render(request, "accounts/register.html", {"form": form})
+            return render(request, "accounts/register.html", {"form": form, "next": next_url})
 
         request.session["verification_identifier"] = identifier
         request.session["verification_code_only"] = True
