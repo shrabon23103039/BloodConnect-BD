@@ -408,7 +408,8 @@ class GoogleSignupVerificationPolicyTests(TestCase):
             verify_url,
             {"identifier": "tampered@example.test", "code": code},
         )
-        self.assertRedirects(verified, reverse("accounts:login"))
+        self.assertRedirects(verified, reverse("home"))
+        self.assertEqual(str(self.client.session.get("_auth_user_id")), str(user.pk))
         user.refresh_from_db()
         self.assertEqual(user.account_status, AccountStatus.ACTIVE)
         self.assertEqual(user.email, "google-user@example.test")

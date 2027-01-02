@@ -198,18 +198,17 @@ def test_volunteer_invitation_new_user_otp_and_no_moderator_escalation(client):
     assert new_user.account_status == AccountStatus.PENDING
     assert not has_role(new_user, AccountRole.VOLUNTEER)
 
-    # Verify OTP -> redirects to login with next=accept_url
+    # Verify OTP -> auto-authenticates and redirects directly to accept_url
     otp_code = provider.messages[-1].code
     verify_res = client.post(
         reverse("accounts:verify"),
         {"identifier": new_user.email, "code": otp_code},
     )
-    from urllib.parse import quote
     assert verify_res.status_code == 302
-    assert quote(accept_url, safe="") in verify_res.url
+    assert verify_res.url == accept_url
+    assert str(client.session.get("_auth_user_id")) == str(new_user.pk)
 
-    # Sign in and accept invitation
-    client.force_login(new_user)
+    # Accept invitation using the authenticated session from OTP verification
     new_user.refresh_from_db()
     assert new_user.account_status == AccountStatus.ACTIVE
     final_res = client.post(accept_url)

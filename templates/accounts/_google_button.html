@@ -21,6 +21,7 @@
   {% if google_oauth_enabled %}
     <form method="post" action="{% provider_login_url 'google' %}" data-google-oauth-form>
       {% csrf_token %}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
       <button class="google-auth-button" type="submit" aria-label="Continue with Google">
         <svg class="google-auth-button__logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
           <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.7c3.9-3.6 6-8.8 6-15z"/>

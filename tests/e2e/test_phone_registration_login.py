@@ -56,11 +56,26 @@ def test_phone_signup_verification_signin_and_signout(live_server):
             code,
         )
         page.get_by_role("button", name="Verify account").click()
-        assert page.url.endswith(reverse("accounts:login"))
-        assert page.get_by_role("status").get_by_text(
-            "Your phone has been verified. You can now sign in."
-        ).is_visible()
+        expect(page).to_have_url(f"{live_server.url}{reverse('home')}")
+        expect(page.get_by_role("status")).to_contain_text(
+            "Your phone has been verified and you are now signed in."
+        )
+        expect(
+            page.get_by_role("heading", name="Welcome back, Synthetic Phone Signup.")
+        ).to_be_visible()
 
+        page.goto(f"{live_server.url}{reverse('connections:create')}")
+        expect(page).to_have_url(f"{live_server.url}{reverse('connections:create')}")
+
+        page.get_by_role("button", name="Open navigation menu").click()
+        navigation = page.get_by_role(
+            "navigation", name="Mobile application navigation"
+        )
+        navigation.get_by_role("button", name="Sign out").click()
+        expect(page).to_have_url(f"{live_server.url}{reverse('home')}")
+        assert page.get_by_role("link", name="Create an account").is_visible()
+
+        page.goto(f"{live_server.url}{reverse('accounts:login')}")
         page.locator("input[name='username']").fill(PHONE)
         page.locator("input[name='password']").fill(PASSWORD)
         page.get_by_role("button", name="Sign in").click()
@@ -69,11 +84,8 @@ def test_phone_signup_verification_signin_and_signout(live_server):
             page.get_by_role("heading", name="Welcome back, Synthetic Phone Signup.")
         ).to_be_visible()
         page.get_by_role("button", name="Open navigation menu").click()
-        navigation = page.get_by_role(
-            "navigation", name="Mobile application navigation"
-        )
         navigation.get_by_role("button", name="Sign out").click()
-        assert page.url.endswith(reverse("home"))
+        expect(page).to_have_url(f"{live_server.url}{reverse('home')}")
         assert page.get_by_role("link", name="Create an account").is_visible()
 
         assert not page_errors, page_errors

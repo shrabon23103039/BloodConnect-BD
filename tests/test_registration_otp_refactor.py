@@ -60,11 +60,12 @@ def test_one_form_registration_auto_sends_otp_masks_email_and_clears_session(cli
     assert bad_res.status_code == 200
     assert "incorrect" in bad_res.content.decode().lower()
 
-    # 5 & 15: Correct OTP activates account and clears temporary verification session keys
+    # 5 & 15: Correct OTP activates account, authenticates session, and clears temporary verification keys
     ok_res = client.post(reverse("accounts:verify"), {"code": otp_code})
     assert ok_res.status_code == 302
-    assert ok_res.url == reverse("accounts:login")
+    assert ok_res.url == reverse("home")
     user = User.objects.get(email="shrabon.test@gmail.com")
+    assert str(client.session.get("_auth_user_id")) == str(user.pk)
     assert user.account_status == AccountStatus.ACTIVE
     assert user.email_verified_at is not None
     assert "verification_identifier" not in client.session

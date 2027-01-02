@@ -10,7 +10,7 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.contrib.auth import get_user_model
 from django.test import Client, RequestFactory
 from django.urls import reverse
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from apps.accounts.models import AccountStatus
 from apps.accounts.verification import mock_verification_provider
@@ -242,8 +242,13 @@ def test_three_signup_pages_render_and_complete_existing_flows(live_server, sett
         _assert_axe_clean(page, axe_script, "verify/invalid-code")
         page.locator("input[name='code']").fill(social_code)
         page.get_by_role("button", name="Verify Email").click()
-        assert page.wait_for_url(f"**{reverse('accounts:login')}") is None
-        assert page.get_by_role("status").get_by_text("Your email has been verified.").is_visible()
+        expect(page).to_have_url(f"{live_server.url}{reverse('home')}")
+        expect(page.get_by_role("status")).to_contain_text(
+            "Your email has been verified and you are now signed in."
+        )
+        assert page.get_by_role("heading", name="Welcome back, Synthetic Signup Person.").is_visible()
+        page.goto(f"{live_server.url}{reverse('connections:create')}")
+        expect(page).to_have_url(f"{live_server.url}{reverse('connections:create')}")
 
         assert not page_errors, page_errors
         assert not console_errors, console_errors
