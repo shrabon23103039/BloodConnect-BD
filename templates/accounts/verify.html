@@ -60,14 +60,14 @@
           <p class="verification-code-help" id="verification-code-help">Enter six digits. You can paste the code or a message containing one unambiguous six-digit code.</p>
           <p class="verification-code-paste-status" data-otp-paste-status role="status" aria-live="polite" aria-atomic="true"></p>
         </div>
-        <button class="btn btn-brand verification-submit" type="submit">
+        <button class="btn btn-brand verification-submit" type="submit" data-verify-submit>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"></path><circle cx="12" cy="12" r="10"></circle></svg>
-          {% if verification_code_only and is_email_verification %}Verify Email{% else %}Verify account{% endif %}
+          <span data-verify-submit-label>{% if verification_code_only and is_email_verification %}Verify Email{% else %}Verify account{% endif %}</span>
         </button>
       </form>
 
       {% if verification_code_only %}
-      <form method="post" action="{% url 'accounts:verification_resend' %}" class="mt-3 text-center">
+      <form method="post" action="{% url 'accounts:verification_resend' %}" class="mt-3 text-center" data-resend-form>
         {% csrf_token %}
         <button type="submit"
                 class="verification-resend btn btn-link p-0 bc-link-brand"

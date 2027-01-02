@@ -5,6 +5,16 @@
   {% include "requests/_workspace_tabs.html" %}
   <p class="eyebrow">Contact request</p>
   {% if audience == "recipient" %}<h1>{{ contact_request.donor_profile.public_alias|default:"Blood donor" }}</h1>{% else %}<h1>Potential donor request</h1>{% endif %}
+  {% if messages %}
+    {% for message in messages %}
+      <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% else %}alert-info{% endif %} mb-3" role="status">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+  {% if audience == "recipient" and contact_request.status == "PENDING" %}
+    <div class="alert alert-info mb-3" role="status">
+      <strong>Next step:</strong> The donor has been notified and will decide whether to accept. Private chat and any consented contact channels open only after the donor accepts.
+    </div>
+  {% endif %}
   <div class="card card-body mb-3">
     <p><strong>Status:</strong> {{ contact_request.get_status_display }}</p>
     <p><strong>Blood group requested:</strong> {{ contact_request.blood_request.get_blood_group_display }}</p>
@@ -30,6 +40,12 @@
     {% if audience == "recipient" %}<a class="btn btn-brand mt-3" href="{% url 'connection_detail' connection_id=contact_request.connection.pk %}">View accepted connection</a>{% endif %}
     <a class="btn btn-outline-brand mt-3" href="{% url 'connection_conversation' connection_id=contact_request.connection.pk %}">Open chat</a>
   {% endif %}
-  <a class="btn btn-link mt-3" href="{% if audience == 'donor' %}{% url 'connections:incoming' %}{% else %}{% url 'connections:outgoing' %}{% endif %}">Back to requests</a>
+  <div class="d-flex flex-wrap gap-2 mt-3">
+    <a class="btn btn-outline-brand" href="{% if audience == 'donor' %}{% url 'connections:incoming' %}{% else %}{% url 'connections:outgoing' %}{% endif %}">Back to requests</a>
+    {% if audience == "recipient" %}
+      <a class="btn btn-link" href="{% url 'donors:search' %}">Find more donors</a>
+      <a class="btn btn-link" href="{% url 'home' %}">Dashboard</a>
+    {% endif %}
+  </div>
 </div></section>
 {% endblock %}

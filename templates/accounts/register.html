@@ -26,6 +26,11 @@
       </aside>
 
       <div class="registration-content">
+        {% if next and next|slice:":26" == "/app/contact-requests/new/" %}
+          <div class="alert alert-info mb-3" role="status">
+            Create your account to contact your selected donor. After verifying your 6-digit code, you will return directly to the contact request form.
+          </div>
+        {% endif %}
         {% for message in messages %}
           <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% else %}alert-info{% endif %}" role="status">{{ message }}</div>
         {% endfor %}
@@ -143,7 +148,7 @@
         </button>
         </form>
 
-        <p class="registration-sign-in">Already registered? <a href="{% url 'accounts:login' %}">Sign in</a>.</p>
+        <p class="registration-sign-in">Already registered? <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Sign in</a>.</p>
       </div>
     </div>
   </div>

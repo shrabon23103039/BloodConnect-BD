@@ -26,6 +26,12 @@
         <p>Enter your email or phone and password to access your account.</p>
       </header>
 
+      {% if next and next|slice:":26" == "/app/contact-requests/new/" %}
+        <div class="login-message login-message--info" role="status">
+          Sign in to continue to your selected donor contact request.
+        </div>
+      {% endif %}
+
       {% for message in messages %}
         <div class="login-message login-message--{{ message.tags|default:'info' }}" role="status">{{ message }}</div>
       {% endfor %}

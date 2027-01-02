@@ -11,8 +11,31 @@
     </div>
   </div>
 
-  <form method="post" class="bc-card">
+  <form method="post" class="bc-card" data-contact-submit-form>
     {% csrf_token %}
+    {% if messages %}
+      {% for message in messages %}
+        <div class="alert {% if message.tags == 'error' %}alert-danger{% elif message.tags == 'success' %}alert-success{% else %}alert-info{% endif %} mb-3" role="status">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+    {% if selected_donor %}
+      <div class="border rounded-3 p-3 mb-3 bg-light" data-selected-donor-card>
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+          <div>
+            <span class="text-muted small d-block">Selected potential donor</span>
+            <strong class="fs-5">{{ selected_donor.public_alias|default:"Blood donor" }}</strong>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <span class="bc-badge bc-badge--crimson">{{ selected_donor.get_blood_group_display }}</span>
+            <span class="bc-badge bc-badge--neutral">{{ selected_donor.get_availability_status_display }}</span>
+          </div>
+        </div>
+        {% if selected_donor_area %}
+          <p class="mb-1 small text-muted">General area: {{ selected_donor_area }}</p>
+        {% endif %}
+        <p class="mb-0 small text-muted">Exact address and contact details remain private unless the donor accepts your request.</p>
+      </div>
+    {% endif %}
     {% if selected_donor_unavailable %}
       <div class="alert alert-warning" role="alert">
         The selected donor is no longer available or contactable. You can choose another available donor below or <a class="alert-link" href="{% url 'donors:search' %}">return to donor search</a>.
@@ -60,9 +83,21 @@
     </div>
 
     <div class="d-flex flex-wrap gap-2 mt-4">
-      <button class="bc-btn bc-btn--primary" type="submit">Send contact request</button>
+      <button class="bc-btn bc-btn--primary" type="submit" data-contact-submit>Send contact request</button>
       <a class="bc-btn bc-btn--outline" href="{% url 'donors:search' %}">Cancel</a>
     </div>
   </form>
 </div></section>
+<script>
+(() => {
+  const form = document.querySelector("[data-contact-submit-form]");
+  const submit = document.querySelector("[data-contact-submit]");
+  if (!form || !submit) return;
+  form.addEventListener("submit", () => {
+    submit.disabled = true;
+    submit.setAttribute("aria-busy", "true");
+    submit.textContent = "Sending request...";
+  });
+})();
+</script>
 {% endblock %}

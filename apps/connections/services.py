@@ -174,6 +174,14 @@ def create_direct_contact_request(
     except DonorProfile.DoesNotExist as error:
         raise ValidationError("This donor is not currently accepting contact requests.") from error
 
+    if ContactRequest.objects.filter(
+        recipient=recipient,
+        donor_profile=donor,
+        status=ContactRequestStatus.PENDING,
+        expires_at__gt=now,
+    ).exists():
+        raise ValidationError("A contact request is already pending for this donor.")
+
     needed_at = required_at or (now + timedelta(hours=24))
     if needed_at <= now:
         needed_at = now + timedelta(hours=24)
